@@ -340,13 +340,27 @@ DEMOS: tuple[Demo, ...] = (
 )
 
 
-def find_demos(topic: str, limit: int = 3) -> list[Demo]:
-    """Return demos whose keywords appear in the topic, best match first."""
+STRONG_KEYWORDS = frozenset({
+    "decorator", "decorators", "generator", "generators", "yield", "dataclass",
+    "dataclasses", "asyncio", "async", "await", "coroutine", "queue", "queues",
+    "backpressure", "kafka", "rabbit", "http", "api", "endpoint", "sqlite", "sql",
+    "cache", "caching", "memoize", "memo",
+})
+
+
+def find_demos(topic: str, limit: int = 3, strict: bool = False) -> list[Demo]:
+    """Return demos whose keywords appear in the topic, best match first.
+
+    ``strict`` ignores generic words such as "model" or "request" so a beat can
+    only claim a demo when it is clearly about that demo's subject.
+    """
     text = f" {re.sub(r'[^a-z0-9]+', ' ', topic.lower())} "
     scored: list[tuple[int, Demo]] = []
     for demo in DEMOS:
         score = 0
         for keyword in demo.keywords:
+            if strict and keyword not in STRONG_KEYWORDS:
+                continue
             if f" {keyword} " in text:
                 score += 3 if " " not in keyword else 2
         if score:

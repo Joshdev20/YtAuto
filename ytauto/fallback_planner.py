@@ -26,6 +26,23 @@ from .scene import (
 )
 
 
+def _short_title(text: str, limit: int = 64) -> str:
+    text = re.sub(r"\s+", " ", text).strip().rstrip(".")
+    clause = re.split(r"[,;:]", text)[0].strip()
+    if 24 <= len(clause) <= limit:
+        return clause
+    if len(text) <= limit:
+        return text
+    return text[:limit].rsplit(" ", 1)[0].rstrip(",;:")
+
+
+def _heading_from(sentence: str, limit: int = 58) -> str:
+    sentence = sentence.strip().rstrip(".")
+    if len(sentence) <= limit:
+        return sentence
+    return sentence[:limit].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+
 def _topic_phrase(topic: str) -> str:
     topic = re.sub(r"\s+", " ", topic).strip().rstrip(".")
     return topic or "this system"
@@ -53,14 +70,45 @@ def build_fallback_plan(spec: VideoSpec) -> Plan:
 def _script_plan(spec: VideoSpec) -> Plan:
     beats = split_script(spec.script, fmt=spec.fmt)
     scenes: list[Scene] = []
+    shown_code: set[str] = set()
+    shown_terminal: set[str] = set()
     for index, beat in enumerate(beats):
         first_sentence = re.split(r"(?<=[.!?])\s+", beat)[0]
+        kind = "bullets"
+        extra: dict = {}
+        if index:
+            matches = find_demos(beat, limit=1, strict=True)
+            if matches:
+                demo = matches[0]
+                if demo.key not in shown_code:
+                    shown_code.add(demo.key)
+                    kind = "code"
+                    extra = {
+                        "code": CodeBlock(
+                            language="python",
+                            filename=demo.filename,
+                            content=demo.code,
+                            highlight_lines=list(demo.highlight),
+                        ),
+                        "caption": "A complete, runnable example",
+                    }
+                elif demo.key not in shown_terminal:
+                    shown_terminal.add(demo.key)
+                    kind = "terminal"
+                    extra = {
+                        "demo": DemoSpec(
+                            files=[DemoFile(path=demo.filename, content=demo.code)],
+                            commands=[demo.command],
+                        ),
+                        "terminal": TerminalBlock(command=demo.command, cwd="~/demo"),
+                    }
         scenes.append(
             Scene(
-                kind="title" if index == 0 else "bullets",
-                heading=first_sentence[:58].rstrip("."),
+                kind="title" if index == 0 else kind,
+                heading=_heading_from(first_sentence),
                 narration=beat,
                 bullets=_key_phrases(beat, limit=4 if index else 3),
+                **extra,
             )
         )
     if scenes:
@@ -73,8 +121,11 @@ def _script_plan(spec: VideoSpec) -> Plan:
                 bullets=[s.heading for s in scenes[1:4] if s.heading],
             )
         )
+    title = spec.topic
+    if not title and beats:
+        title = re.split(r"(?<=[.!?])\s+", beats[0])[0]
     return Plan(
-        title=(spec.topic or "Technical explainer")[:90],
+        title=_short_title(title or "Technical explainer"),
         source="script",
         scenes=scenes,
     )

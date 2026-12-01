@@ -177,3 +177,26 @@ def test_script_plan_keeps_creator_words():
     joined = " ".join(scene.narration for scene in plan.scenes)
     for sentence in ("A queue decouples producers.", "Depth is the health signal."):
         assert sentence in joined
+
+
+def test_script_plan_uses_matching_demos():
+    from ytauto.config import VideoSpec
+    from ytauto.fallback_planner import build_fallback_plan
+
+    script = (
+        "A decorator wraps another function. "
+        "The wrapper closes over the original function. "
+        "Generators produce values lazily. "
+        "A bounded queue keeps the producer honest."
+    )
+    plan = build_fallback_plan(
+        VideoSpec(script=script, fmt="shorts", target_seconds=15, use_stock_footage=False)
+    )
+    kinds = [scene.kind for scene in plan.scenes]
+    assert "code" in kinds
+    assert kinds[0] == "title"
+    assert plan.title == "A decorator wraps another function"
+    code_scenes = [scene for scene in plan.scenes if scene.kind == "code"]
+    assert all(scene.code and scene.code.content for scene in code_scenes)
+    for scene in code_scenes:
+        assert scene.narration in script

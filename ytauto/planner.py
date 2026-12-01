@@ -363,12 +363,13 @@ def split_script(script: str, fmt: str = "long") -> list[str]:
     if not sentences:
         return []
     target_words = 22 if fmt == "shorts" else 38
+    max_sentences = 2 if fmt == "shorts" else 3
     beats: list[str] = []
     current: list[str] = []
     count = 0
     for sentence in sentences:
         words = len(sentence.split())
-        if current and count + words > target_words * 1.5:
+        if current and (count + words > target_words * 1.5 or len(current) >= max_sentences):
             beats.append(" ".join(current))
             current = []
             count = 0
