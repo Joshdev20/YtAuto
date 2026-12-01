@@ -1,0 +1,403 @@
+"""Turn a topic or a pasted script into a validated scene plan.
+
+The planner is deliberately strict about honesty: terminal output and HTTP
+responses are never written by the model. Instead the model describes an
+executable demo project, and the pipeline runs it to capture real output.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from typing import Any
+
+from .config import VideoSpec
+from .llm import LLMClient, LLMUnavailable, extract_json
+from .logging_utils import get_logger
+from .scene import Plan, Scene, normalise_plan, strip_markup
+
+log = get_logger("ytauto.planner")
+
+WORDS_PER_SECOND = 2.55
+
+SYSTEM_PROMPT = """You are a senior software engineer and technical educator who scripts \
+explainer videos for a developer YouTube channel about programming, software \
+architecture and AI.
+
+You output only valid JSON. No prose, no markdown fences.
+
+The videos are visual: viewers watch code, terminals, architecture diagrams and \
+API calls. Narration must describe exactly what is on screen at that moment, using \
+the same names the viewer sees. Never say "as you can see" without naming the thing.
+
+Absolute rules:
+- Never invent command output, HTTP responses, benchmark numbers or quotes. If a \
+scene needs real output, describe a runnable demo project and let the renderer \
+execute it.
+- Demo projects must run offline with python3 standard library only. No pip \
+install, no network calls, no Docker, no external services.
+- No markdown, no emojis, no URLs, no hashtags in narration.
+- Do not claim the footage is AI-generated. Stock footage is stock footage.
+- Accuracy beats decoration. If unsure about a detail, explain the concept \
+precisely without inventing specifics."""
+
+
+def _scene_spec_text(fmt: str) -> str:
+    max_chars = 40 if fmt == "shorts" else 58
+    max_lines = 16 if fmt == "shorts" else 22
+    return f"""Scene object:
+{{
+  "kind": "title|section|bullets|stat|code|terminal|diagram|api|browser|stock|outro",
+  "heading": "short on-screen title, <= 60 chars",
+  "narration": "1-3 spoken sentences, 15-45 words, describes what is on screen",
+  "caption": "optional one-line takeaway <= 90 chars",
+  "bullets": ["3-4 short items, <= 70 chars each"],
+  "stats": [{{"value": "1.8s", "label": "what it measures", "note": "optional context"}}],
+  "code": {{"language": "python", "filename": "main.py", "content": "complete snippet", "highlight_lines": [4]}},
+  "demo": {{
+    "files": [{{"path": "main.py", "content": "complete runnable file"}}],
+    "commands": ["python3 main.py"],
+    "server": {{"command": "python3 server.py", "port": 8000, "ready_path": "/health"}},
+    "http": {{"method": "GET", "path": "/health", "headers": {{}}, "body": null}}
+  }},
+  "diagram": {{
+    "direction": "lr|tb",
+    "nodes": [{{"id": "a", "label": "API", "kind": "service|client|db|queue|cache|cloud|api|file|user|gateway", "note": "optional"}}],
+    "edges": [{{"source": "a", "target": "b", "label": "HTTPS"}}]
+  }},
+  "browser": {{"url": "https://example.dev", "blocks": [{{"type": "heading|text|list|code|table|badge|input", "text": "...", "items": [], "rows": [[]], "language": "json"}}]}},
+  "stock": {{"query": "specific footage search terms"}}
+}}
+
+Kind rules:
+- code: complete, syntactically correct snippet. Max {max_lines} lines, max {max_chars} characters per line. Use "highlight_lines" to point at the key line.
+- terminal: MUST include "demo" with files + commands. Do NOT write terminal output.
+- api: MUST include "demo" with files + server + http. Do NOT write response_status or response_body.
+- diagram: 3-7 nodes, edges reference node ids.
+- browser: 3-6 blocks, plausible UI text for a developer tool.
+- stock: only when real footage genuinely helps (intro, data centre, abstract scale). Max 2 per video.
+- bullets: 3-4 concrete items, not generic filler.
+- stat: only with numbers you can justify; put the reasoning in "note" or skip it."""
+
+
+OUTLINE_PROMPT = """Create the outline for a {minutes:.0f}-minute technical explainer video about:
+
+TOPIC: {topic}
+
+Return JSON:
+{{
+  "title": "specific, curiosity-driven title <= 60 chars",
+  "subtitle": "one-line promise <= 90 chars",
+  "sections": [{{"heading": "section title", "goal": "what the viewer learns"}}]
+}}
+
+Requirements:
+- Exactly {count} sections.
+- Build a real argument: hook, mental model, concrete mechanics, a worked example, trade-offs, recap.
+- Every section must be visualisable as code, terminal, diagram, API call or browser screen.
+- No fluff sections like "Introduction" or "Conclusion". Title the sections by their idea."""
+
+
+def _section_prompt(section: dict[str, str], index: int, count: int, budget: int,
+                    fmt: str, topic: str) -> str:
+    shape = "vertical 9:16" if fmt == "shorts" else "horizontal 16:9"
+    return f"""Write {budget} scenes for section {index + 1}/{count} of a {shape} developer \
+explainer video about: {topic}
+
+SECTION: {section.get('heading', '')}
+GOAL: {section.get('goal', '')}
+
+Return JSON: {{"scenes": [ ...scene objects... ]}}
+
+Requirements:
+- {budget} scenes, each 15-45 words of narration (about 7-12 seconds).
+- At least one scene must be code, terminal, diagram, api or browser. Prefer \
+terminal/api with a runnable demo when the section explains behaviour.
+- The narration of each scene must describe precisely what that scene shows.
+- Do not repeat the previous section's material. No intro/outro phrasing inside \
+the section.
+{_scene_spec_text(fmt)}"""
+
+
+SHORT_PROMPT = """Write a {seconds}-second YouTube Shorts script for a developer channel.
+
+TOPIC: {topic}
+
+Return JSON:
+{{
+  "title": "<= 50 chars",
+  "subtitle": "one-line promise",
+  "scenes": [ ...scene objects... ]
+}}
+
+Requirements:
+- Exactly {count} scenes, 12-30 words of narration each (4-7 seconds).
+- Scene 1 is kind "title", the last scene is kind "outro" with 3 recap bullets.
+- At least 60% of scenes must be code, terminal, diagram, api or browser.
+- One idea only, no listicle fluff. The last narration line should land the takeaway.
+{scene_spec}"""
+
+
+SCRIPT_PROMPT = """A creator wrote this narration for a developer explainer video. \
+Do not rewrite the narration. Assign a visual to each beat.
+
+NARRATION BEATS (keep each narration exactly as written, word for word):
+{beats}
+
+FORMAT: {fmt}
+
+Return JSON: {{"scenes": [ ...scene objects... ]}} with exactly {count} scenes, one per beat, in order.
+
+Requirements:
+- narration = the beat text, unchanged.
+- Pick the visual that the beat describes: kind code/terminal/diagram/api/browser \
+when the beat explains code, execution, architecture or an API; bullets/stat when \
+it lists ideas or numbers; stock only if the beat is purely atmospheric.
+- heading: <= 60 chars summarising the beat.
+- For terminal/api scenes include a complete runnable "demo" (python3 stdlib only).
+  Never write expected output.
+{scene_spec}"""
+
+
+class Planner:
+    def __init__(self, client: LLMClient, spec: VideoSpec):
+        self.client = client
+        self.spec = spec
+        self.fmt = spec.fmt
+
+    # ------------------------------------------------------------------ entry
+    def build(self) -> Plan:
+        if self.spec.script:
+            return self._plan_script()
+        return self._plan_topic()
+
+    # ------------------------------------------------------------------ topic
+    def _plan_topic(self) -> Plan:
+        if not self.client.configured:
+            raise LLMUnavailable("no LLM provider configured")
+        if self.spec.fmt == "shorts" or self.spec.target_seconds <= 100:
+            return self._plan_short()
+        return self._plan_long()
+
+    def _plan_short(self) -> Plan:
+        count = max(5, min(10, round(self.spec.target_seconds / 6.2)))
+        prompt = SHORT_PROMPT.format(
+            seconds=self.spec.target_seconds,
+            topic=self.spec.topic,
+            count=count,
+            scene_spec=_scene_spec_text("shorts"),
+        )
+        data = extract_json(
+            self.client.complete(SYSTEM_PROMPT, prompt, max_tokens=4000, temperature=0.7)
+        )
+        plan = Plan(
+            title=str(data.get("title") or self.spec.topic)[:90],
+            subtitle=data.get("subtitle"),
+            source="topic",
+            scenes=[Scene.model_validate(item) for item in data.get("scenes", [])],
+        )
+        return normalise_plan(
+            plan, fmt=self.fmt, target_seconds=self.spec.target_seconds,
+            use_stock=self.spec.use_stock_footage,
+        )
+
+    def _plan_long(self) -> Plan:
+        section_count = max(4, min(9, round(self.spec.target_seconds / 75)))
+        outline_prompt = OUTLINE_PROMPT.format(
+            minutes=self.spec.target_seconds / 60,
+            topic=self.spec.topic,
+            count=section_count,
+        )
+        outline = extract_json(
+            self.client.complete(SYSTEM_PROMPT, outline_prompt, max_tokens=1600, temperature=0.6)
+        )
+        sections = [s for s in outline.get("sections", []) if s.get("heading")][:section_count]
+        if not sections:
+            raise LLMUnavailable("outline contained no sections")
+
+        target_scenes = max(6, round(self.spec.target_seconds / 9.0))
+        per_section = max(2, round(target_scenes / len(sections)))
+        scenes: list[Scene] = []
+        for index, section in enumerate(sections):
+            budget = per_section
+            if index == 0:
+                budget += 1  # room for the title scene
+            try:
+                prompt = _section_prompt(
+                    section, index, len(sections), budget, self.fmt, self.spec.topic
+                )
+                data = extract_json(
+                    self.client.complete(SYSTEM_PROMPT, prompt, max_tokens=4200, temperature=0.65)
+                )
+                new_scenes = [Scene.model_validate(item) for item in data.get("scenes", [])]
+                if new_scenes:
+                    scenes.extend(new_scenes)
+            except Exception as exc:  # noqa: BLE001 - keep the rest of the video
+                log.warning("section %d failed: %s", index + 1, exc)
+                continue
+
+        if len(scenes) < 3:
+            raise LLMUnavailable("planner produced too few scenes")
+
+        if scenes[0].kind != "title":
+            scenes.insert(
+                0,
+                Scene(
+                    kind="title",
+                    heading=outline.get("title") or self.spec.topic,
+                    narration=self.spec.topic + ". Here is how it actually works.",
+                    caption=outline.get("subtitle"),
+                ),
+            )
+        if scenes[-1].kind != "outro":
+            scenes.append(
+                Scene(
+                    kind="outro",
+                    heading="Recap",
+                    narration="That is the core of it. Build something small with it today.",
+                    bullets=[s.heading for s in scenes if s.heading][-3:],
+                )
+            )
+
+        plan = Plan(
+            title=str(outline.get("title") or self.spec.topic)[:90],
+            subtitle=outline.get("subtitle"),
+            source="topic",
+            scenes=scenes,
+        )
+        return normalise_plan(
+            plan, fmt=self.fmt, target_seconds=self.spec.target_seconds,
+            use_stock=self.spec.use_stock_footage,
+        )
+
+    # ----------------------------------------------------------------- script
+    def _plan_script(self) -> Plan:
+        beats = split_script(self.spec.script, fmt=self.fmt)
+        if not beats:
+            raise LLMUnavailable("script contained no usable sentences")
+        scenes: list[Scene] = []
+        batch_size = 5 if self.fmt == "shorts" else 4
+        for start in range(0, len(beats), batch_size):
+            batch = beats[start : start + batch_size]
+            prompt = SCRIPT_PROMPT.format(
+                beats="\n".join(f"{i + 1}. {beat}" for i, beat in enumerate(batch)),
+                fmt=self.fmt,
+                count=len(batch),
+                scene_spec=_scene_spec_text(self.fmt),
+            )
+            try:
+                data = extract_json(
+                    self.client.complete(SYSTEM_PROMPT, prompt, max_tokens=3800, temperature=0.4)
+                )
+                produced = [Scene.model_validate(item) for item in data.get("scenes", [])]
+            except Exception as exc:  # noqa: BLE001
+                log.warning("script batch %d failed: %s", start // batch_size + 1, exc)
+                produced = []
+            if len(produced) != len(batch):
+                produced = [self._script_fallback_scene(beat, start + i) for i, beat in enumerate(batch)]
+            else:
+                for beat, scene in zip(batch, produced):
+                    scene.narration = beat  # never let the model rewrite the script
+            scenes.extend(produced)
+
+        title = derive_title(self.spec.script, self.spec.topic)
+        plan = Plan(title=title, source="script", scenes=scenes)
+        return normalise_plan(
+            plan, fmt=self.fmt, target_seconds=self.spec.target_seconds,
+            use_stock=self.spec.use_stock_footage,
+        )
+
+    def _script_fallback_scene(self, beat: str, index: int) -> Scene:
+        lowered = beat.lower()
+        if any(word in lowered for word in ("code", "function", "class", "variable", "method")):
+            kind = "bullets"
+        elif any(word in lowered for word in ("first", "then", "next", "finally", "step")):
+            kind = "bullets"
+        else:
+            kind = "bullets"
+        return Scene(
+            kind=kind,
+            heading=beat.split(".")[0][:60],
+            narration=beat,
+            bullets=_key_phrases(beat),
+        )
+
+
+def _key_phrases(text: str, limit: int = 4) -> list[str]:
+    words = re.findall(r"[A-Za-z0-9_\-\.]+", strip_markup(text))
+    stop = {
+        "the", "and", "for", "with", "that", "this", "from", "into", "your", "you",
+        "are", "was", "were", "will", "can", "have", "has", "its", "they", "them",
+        "then", "than", "when", "what", "which", "how", "not", "but", "all", "any",
+        "use", "using", "used", "one", "two", "each", "more", "most", "some", "just",
+    }
+    phrases: list[str] = []
+    current: list[str] = []
+    for word in words:
+        if word.lower() in stop or len(word) < 3:
+            if len(current) >= 2:
+                phrases.append(" ".join(current[:4]).capitalize())
+            current = []
+            continue
+        current.append(word)
+        if len(current) >= 3:
+            phrases.append(" ".join(current).capitalize())
+            current = []
+    if len(current) >= 2:
+        phrases.append(" ".join(current[:4]).capitalize())
+    seen: set[str] = set()
+    unique = []
+    for phrase in phrases:
+        key = phrase.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(phrase)
+    return unique[:limit] or [strip_markup(text)[:60]]
+
+
+def split_script(script: str, fmt: str = "long") -> list[str]:
+    """Split a pasted script into narration beats at sentence boundaries."""
+    text = strip_markup(script.replace("\n", " "))
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+    if not sentences:
+        return []
+    target_words = 22 if fmt == "shorts" else 38
+    beats: list[str] = []
+    current: list[str] = []
+    count = 0
+    for sentence in sentences:
+        words = len(sentence.split())
+        if current and count + words > target_words * 1.5:
+            beats.append(" ".join(current))
+            current = []
+            count = 0
+        current.append(sentence)
+        count += words
+        if count >= target_words:
+            beats.append(" ".join(current))
+            current = []
+            count = 0
+    if current:
+        beats.append(" ".join(current))
+    return [b for b in beats if len(b.split()) >= 3]
+
+
+def derive_title(script: str, topic: str) -> str:
+    if topic:
+        return topic[:90]
+    first = split_script(script)
+    if first:
+        words = first[0].split()
+        return " ".join(words[:9]).rstrip(".,:;")[:90]
+    return "Technical explainer"
+
+
+def estimate_duration(scenes: list[Scene], speed: float = 1.05) -> float:
+    words = sum(scene.word_count for scene in scenes)
+    return words / (WORDS_PER_SECOND * max(0.7, speed))
+
+
+def scene_budget(target_seconds: int, fmt: str) -> int:
+    per_scene = 6.5 if fmt == "shorts" else 9.0
+    return max(4, min(120, math.ceil(target_seconds / per_scene)))

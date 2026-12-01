@@ -1,0 +1,181 @@
+name: Generate video
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: "Video topic (used when no script is given)"
+        required: false
+        default: ""
+        type: string
+      script:
+        description: "Optional: full narration script (paste it here, one line is fine)"
+        required: false
+        default: ""
+        type: string
+      use_repo_script:
+        description: "Use input/script.txt from the repo instead of the script input"
+        required: false
+        default: false
+        type: boolean
+      format:
+        description: "Video format"
+        required: true
+        default: shorts
+        type: choice
+        options:
+          - shorts
+          - long
+      duration_seconds:
+        description: "Target duration in seconds (shorts max 59, long 120-1200)"
+        required: false
+        default: "45"
+        type: string
+      quality:
+        description: "Resolution"
+        required: true
+        default: "1080p"
+        type: choice
+        options:
+          - "1080p"
+          - "720p"
+      voice:
+        description: "Narration voice"
+        required: true
+        default: am_michael
+        type: choice
+        options:
+          - am_michael
+          - am_adam
+          - am_onyx
+          - am_fenrir
+          - af_heart
+          - af_bella
+          - af_sarah
+          - af_nicole
+          - bm_george
+          - bm_fable
+          - bf_emma
+          - bf_isabella
+      music:
+        description: "Add procedural background music"
+        required: false
+        default: true
+        type: boolean
+      stock:
+        description: "Allow Pixabay stock footage (needs PIXABAY_API_KEY)"
+        required: false
+        default: true
+        type: boolean
+      retention_days:
+        description: "Artifact retention in days (1-90)"
+        required: false
+        default: "14"
+        type: string
+
+permissions:
+  contents: read
+  models: read
+
+concurrency:
+  group: ytauto-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    env:
+      VIDEO_TOPIC: ${{ inputs.topic }}
+      VIDEO_SCRIPT: ${{ inputs.script }}
+      VIDEO_FORMAT: ${{ inputs.format }}
+      VIDEO_SECONDS: ${{ inputs.duration_seconds }}
+      VIDEO_QUALITY: ${{ inputs.quality }}
+      VIDEO_VOICE: ${{ inputs.voice }}
+      BACKGROUND_MUSIC: ${{ inputs.music }}
+      USE_STOCK_FOOTAGE: ${{ inputs.stock }}
+      ARTIFACT_RETENTION_DAYS: ${{ inputs.retention_days }}
+      OUTPUT_DIR: out
+      YT_AUTO_WORK: .ytauto-work
+      YT_AUTO_CACHE: .ytauto-cache
+      FONT_DIR: assets/fonts
+      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL }}
+      OPENAI_MODEL: ${{ secrets.OPENAI_MODEL }}
+      LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'auto' }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install FFmpeg, espeak-ng and fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg espeak-ng fonts-dejavu-core
+          ffmpeg -version | head -n 1
+
+      - name: Restore Kokoro models
+        uses: actions/cache@v4
+        with:
+          path: .ytauto-work/models
+          key: kokoro-v1.0-int8-voices-v1.0-v1
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Resolve script input
+        if: ${{ inputs.use_repo_script }}
+        run: |
+          if [ ! -s input/script.txt ]; then
+            echo "input/script.txt is missing or empty" >&2
+            exit 1
+          fi
+          {
+            echo "VIDEO_SCRIPT<<YTAUTO_EOF"
+            cat input/script.txt
+            echo "YTAUTO_EOF"
+          } >> "$GITHUB_ENV"
+
+      - name: Show run configuration
+        run: |
+          echo "format=$VIDEO_FORMAT quality=$VIDEO_QUALITY seconds=$VIDEO_SECONDS"
+          echo "topic_chars=${#VIDEO_TOPIC} script_chars=${#VIDEO_SCRIPT}"
+          echo "music=$BACKGROUND_MUSIC stock=$USE_STOCK_FOOTAGE retention=$ARTIFACT_RETENTION_DAYS"
+          python --version
+          ffmpeg -version | head -n 1
+
+      - name: Generate video
+        run: python -m ytauto --json
+
+      - name: Show result
+        if: always()
+        run: |
+          ls -lh out/ || true
+          if [ -f out/*.mp4 ]; then
+            du -h out/*.mp4
+          fi
+
+      - name: Upload video artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ytauto-${{ inputs.format }}-${{ github.run_number }}
+          path: out/
+          retention-days: ${{ inputs.retention_days }}
+          if-no-files-found: error
+          compression-level: 0

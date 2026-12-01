@@ -1,0 +1,48 @@
+name: Bug report
+description: Something in the render pipeline broke
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please include the run link so the log can be checked.
+  - type: input
+    id: run
+    attributes:
+      label: Workflow run URL
+      placeholder: https://github.com/OWNER/REPO/actions/runs/123456
+    validations:
+      required: true
+  - type: dropdown
+    id: format
+    attributes:
+      label: Format
+      options: [shorts, long]
+    validations:
+      required: true
+  - type: input
+    id: topic
+    attributes:
+      label: Topic or script used
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Paste the last 20 lines of the failing step.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I am not pasting any secret values
+          required: true

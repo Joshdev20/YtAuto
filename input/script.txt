@@ -1,0 +1,13 @@
+Paste a complete narration script here, then run the "Generate video" workflow
+with "use_repo_script" enabled.
+
+The pipeline keeps your words exactly as written. It only chooses visuals for each
+beat: code, terminal demos, architecture diagrams, API calls or browser screens.
+Delete this sample text before you paste your own script.
+
+A queue is one of the simplest ways to make a system survive a traffic spike.
+Instead of calling a slow service directly, the producer writes a message and
+returns immediately. A consumer reads that message later and does the work at its
+own pace. When traffic doubles, the queue grows, and nothing fails. When traffic
+falls, the queue drains. The one number worth watching is queue depth: if it keeps
+climbing, you are consuming slower than you produce.

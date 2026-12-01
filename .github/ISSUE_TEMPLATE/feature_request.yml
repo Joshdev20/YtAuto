@@ -1,0 +1,38 @@
+name: Feature request
+description: Suggest a visual, format or pipeline improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Visual style
+        - Scene types
+        - Narration and script planning
+        - Rendering and encoding
+        - Workflow and inputs
+        - Documentation
+    validations:
+      required: true
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Constraints
+      options:
+        - label: This can be built with free tools only
+          required: true
+        - label: This does not add YouTube upload, thumbnails, captions or SEO
+          required: true

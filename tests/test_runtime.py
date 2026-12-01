@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from ytauto.audio import SR, generate_music
+from ytauto.sandbox import Sandbox
+from ytauto.scene import DemoFile, DemoSpec, ServerSpec, HttpDemo
+from ytauto.tts import normalise_for_speech
+
+
+def test_music_is_stereo_and_bounded():
+    audio = generate_music(3.0)
+    assert audio.shape[1] == 2
+    assert audio.shape[0] >= int(3.0 * SR)
+    assert np.abs(audio).max() <= 0.75
+    assert np.abs(audio).max() > 0.05
+
+
+def test_music_is_deterministic():
+    first = generate_music(2.0, seed=11)
+    second = generate_music(2.0, seed=11)
+    assert np.array_equal(first, second)
+
+
+def test_speech_normalisation_expands_abbreviations():
+    spoken = normalise_for_speech("Use HTTP e.g. with JSON, i.e. a payload -> done")
+    assert "e.g." not in spoken
+    assert "->" not in spoken
+    assert "H T T P" in spoken
+
+
+def test_sandbox_captures_real_output(tmp_path: Path):
+    sandbox = Sandbox(tmp_path)
+    demo = DemoSpec(
+        files=[DemoFile(path="main.py", content="print(6 * 7)")],
+        commands=["python3 main.py"],
+    )
+    run = sandbox.run(demo)
+    assert run.ok
+    assert run.last is not None
+    assert run.last.stdout.strip() == "42"
+
+
+def test_sandbox_rejects_dangerous_commands(tmp_path: Path):
+    sandbox = Sandbox(tmp_path)
+    demo = DemoSpec(files=[DemoFile(path="x.py", content="print(1)")], commands=["rm -rf /tmp"])
+    run = sandbox.run(demo)
+    assert not run.ok
+    assert run.last is not None
+    assert run.last.exit_code == 126
+
+
+def test_sandbox_serves_http(tmp_path: Path):
+    sandbox = Sandbox(tmp_path)
+    server = (
+        "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
+        "import json\n"
+        "class H(BaseHTTPRequestHandler):\n"
+        "    def do_GET(self):\n"
+        "        body = json.dumps({'ok': True}).encode()\n"
+        "        self.send_response(200)\n"
+        "        self.send_header('Content-Type', 'application/json')\n"
+        "        self.send_header('Content-Length', str(len(body)))\n"
+        "        self.end_headers()\n"
+        "        self.wfile.write(body)\n"
+        "    def log_message(self, *a):\n"
+        "        pass\n"
+        "HTTPServer(('127.0.0.1', 8137), H).serve_forever()\n"
+    )
+    demo = DemoSpec(
+        files=[DemoFile(path="server.py", content=server)],
+        server=ServerSpec(command="python3 server.py", port=8137, ready_path="/health"),
+        http=HttpDemo(method="GET", path="/health"),
+    )
+    run = sandbox.run(demo)
+    assert run.http is not None
+    assert run.http.response_status == 200
+    assert run.http.response_body == {"ok": True}
+
+
+def test_sandbox_timeout_is_bounded(tmp_path: Path):
+    sandbox = Sandbox(tmp_path)
+    demo = DemoSpec(
+        files=[DemoFile(path="spin.py", content="while True:\n    pass")],
+        commands=["python3 spin.py"],
+    )
+    run = sandbox.run(demo)
+    assert not run.ok
+    assert run.last is not None
+    assert run.last.exit_code != 0
+    assert run.last.duration < 45
