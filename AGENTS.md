@@ -26,6 +26,13 @@ bundled fonts offline.
 - ffmpeg calls must pass `-nostdin` (background jobs otherwise stop on SIGTTIN).
 - Inputs arrive through environment variables only; never interpolate them into shell.
 
+## Offline planner
+
+`ytauto/demos.py` holds eight complete stdlib programs. `find_demos(topic)` matches keywords
+and `fallback_planner._demo_plan` turns each match into a code scene plus a terminal scene
+whose output is captured by the sandbox. Add a demo when you want the zero-key path to cover
+a new subject; run `pytest tests/test_runtime.py -k bundled_demo` after adding one.
+
 ## Gotchas
 
 - `Pipeline.run` sets `spec.output_dir = paths.out`; construct `RuntimePaths` first.

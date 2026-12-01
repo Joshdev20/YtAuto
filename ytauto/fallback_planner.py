@@ -10,8 +10,20 @@ from __future__ import annotations
 import re
 
 from .config import VideoSpec
+from .demos import Demo, find_demos
 from .planner import _key_phrases, split_script
-from .scene import Diagram, DiagramEdge, DiagramNode, Plan, Scene, normalise_plan
+from .scene import (
+    CodeBlock,
+    DemoFile,
+    DemoSpec,
+    Diagram,
+    DiagramEdge,
+    DiagramNode,
+    Plan,
+    Scene,
+    TerminalBlock,
+    normalise_plan,
+)
 
 
 def _topic_phrase(topic: str) -> str:
@@ -25,10 +37,17 @@ def build_fallback_plan(spec: VideoSpec) -> Plan:
     else:
         plan = _topic_plan(spec)
     plan.notes.append("Generated with the offline planner (no LLM available).")
-    return normalise_plan(
+    normalised = normalise_plan(
         plan, fmt=spec.fmt, target_seconds=spec.target_seconds,
         use_stock=spec.use_stock_footage,
     )
+    estimated = normalised.total_words / 2.6
+    if estimated < spec.target_seconds * 0.65:
+        normalised.notes.append(
+            f"offline plan covers about {int(estimated)}s of the {spec.target_seconds}s target; "
+            "add GROQ_API_KEY for a full-length script"
+        )
+    return normalised
 
 
 def _script_plan(spec: VideoSpec) -> Plan:
@@ -61,8 +80,99 @@ def _script_plan(spec: VideoSpec) -> Plan:
     )
 
 
+def _demo_scenes(demo: Demo) -> list[Scene]:
+    return [
+        Scene(
+            kind="code",
+            heading=demo.heading,
+            narration=demo.code_narration,
+            caption="A complete, runnable example",
+            code=CodeBlock(
+                language="python",
+                filename=demo.filename,
+                content=demo.code,
+                highlight_lines=list(demo.highlight),
+            ),
+        ),
+        Scene(
+            kind="terminal",
+            heading="Run it",
+            narration=demo.run_narration,
+            demo=DemoSpec(
+                files=[DemoFile(path=demo.filename, content=demo.code)],
+                commands=[demo.command],
+            ),
+            terminal=TerminalBlock(command=demo.command, cwd="~/demo"),
+        ),
+    ]
+
+
+def _demo_diagram(demo: Demo) -> Diagram:
+    nodes = [DiagramNode(id=node_id, label=label, kind=kind) for node_id, label, kind in demo.flow]
+    edges = [
+        DiagramEdge(source=first[0], target=second[0])
+        for first, second in zip(demo.flow, demo.flow[1:])
+    ]
+    return Diagram(direction="lr", nodes=nodes, edges=edges)
+
+
+def _demo_plan(spec: VideoSpec, topic: str, demos: list[Demo]) -> Plan:
+    scenes: list[Scene] = [
+        Scene(
+            kind="title",
+            heading=topic.upper()[:58],
+            narration=f"{topic}. We will look at the mechanism, then run the code that shows it.",
+            caption="Explained with running code",
+        )
+    ]
+    if len(demos) > 1:
+        scenes.append(
+            Scene(
+                kind="section",
+                heading="What we will cover",
+                narration=(
+                    "Three small programs, each one runnable on its own. "
+                    + " Then ".join(demo.heading.rstrip(".") for demo in demos)
+                    + "."
+                ),
+                caption="Small programs, real output",
+            )
+        )
+    for demo in demos:
+        scenes.extend(_demo_scenes(demo))
+    primary = demos[0]
+    scenes.append(
+        Scene(
+            kind="diagram",
+            heading="How the pieces connect",
+            narration=primary.flow_narration,
+            diagram=_demo_diagram(primary),
+        )
+    )
+    scenes.append(
+        Scene(
+            kind="bullets",
+            heading="What to remember",
+            narration="Three things are worth keeping from this walkthrough.",
+            bullets=list(primary.bullets),
+        )
+    )
+    scenes.append(
+        Scene(
+            kind="outro",
+            heading="Recap",
+            narration=f"That is how {topic} works in practice. Run the example yourself before you trust it.",
+            bullets=[demo.heading for demo in demos],
+        )
+    )
+    return Plan(title=topic[:90], source="fallback", scenes=scenes)
+
+
 def _topic_plan(spec: VideoSpec) -> Plan:
     topic = _topic_phrase(spec.topic)
+    demos = find_demos(spec.topic, limit=3 if spec.fmt == "long" else 1)
+    if demos:
+        return _demo_plan(spec, topic, demos)
     scenes: list[Scene] = [
         Scene(
             kind="title",

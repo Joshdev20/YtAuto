@@ -92,3 +92,24 @@ def test_sandbox_timeout_is_bounded(tmp_path: Path):
     assert run.last is not None
     assert run.last.exit_code != 0
     assert run.last.duration < 45
+
+
+import pytest as _pytest
+
+from ytauto.demos import DEMOS, find_demos
+
+
+@_pytest.mark.parametrize("demo", DEMOS, ids=[demo.key for demo in DEMOS])
+def test_bundled_demo_runs(demo, tmp_path):
+    sandbox = Sandbox(tmp_path)
+    run = sandbox.run(
+        DemoSpec(files=[DemoFile(path=demo.filename, content=demo.code)], commands=[demo.command])
+    )
+    assert run.ok, run.last.stderr if run.last else "no result"
+    assert run.last is not None and run.last.stdout.strip()
+
+
+def test_demo_matching_prefers_specific_keywords():
+    assert [demo.key for demo in find_demos("How Python decorators work")] == ["decorators"]
+    assert "queue" in [demo.key for demo in find_demos("Kafka queues and backpressure")]
+    assert find_demos("Docker containers") == []

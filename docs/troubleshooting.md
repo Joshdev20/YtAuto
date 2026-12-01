@@ -6,7 +6,8 @@ Open the step log and read the last 20 lines. The most common causes:
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| `no LLM provider configured` | GitHub Models refused the token and no other key exists | The offline planner still renders. Add `GROQ_API_KEY` for better plans. |
+| `GitHub Models returned text/plain: 'OK'` | The account has no GitHub Models access | Expected. Add `GROQ_API_KEY` (free) for LLM plans, or let the offline planner build the video. |
+| `no LLM provider configured` | No key at all | The offline planner still renders a real video from the demo library. |
 | `LLM ... HTTP 429` | Free-tier rate limit | Wait, or add a second provider secret. The client already retries and rotates. |
 | `missing required tools: ffmpeg` | The install step was skipped | Re-run the workflow. |
 | `Pixabay search failed: HTTP 400` | Invalid or missing key | Remove the key, or fix it. Stock scenes become motion graphics. |

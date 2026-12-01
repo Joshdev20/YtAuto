@@ -84,19 +84,25 @@ when you run the workflow.
 
 ## Secrets
 
-Add these under **Settings -> Secrets and variables -> Actions**. Only the first one is
-required for best results, and it costs nothing:
+Add these under **Settings -> Secrets and variables -> Actions**. All of them are free:
 
-| Secret | Required | Why |
+| Secret | Recommended | Why |
 | --- | --- | --- |
+| `GROQ_API_KEY` | yes | Free planner, no card. Best quality and speed. Get one at console.groq.com. |
+| `GEMINI_API_KEY` | optional | Second free planner. Get one at aistudio.google.com. |
 | `PIXABAY_API_KEY` | optional | Stock footage. Without it, stock scenes become motion graphics. |
-| `GROQ_API_KEY` | optional | Backup LLM if GitHub Models is rate limited. |
-| `GEMINI_API_KEY` | optional | Second backup LLM. |
-| `OPENAI_API_KEY` + `OPENAI_BASE_URL` + `OPENAI_MODEL` | optional | Any OpenAI-compatible free endpoint (for example OpenRouter free models). |
+| `OPENAI_API_KEY` + `OPENAI_BASE_URL` + `OPENAI_MODEL` | optional | Any OpenAI-compatible free endpoint, for example OpenRouter free models. |
 
-Planning uses **GitHub Models** by default with the workflow's own `GITHUB_TOKEN`, which is
-free for public repos. If that fails, it falls back to Groq, Gemini, then an offline planner
-that still produces a valid video from your script.
+The workflow also tries **GitHub Models** first with its own `GITHUB_TOKEN`. That needs no
+setup, but it only works when your account has Models access; when it does not, the endpoint
+answers with a plain `OK` instead of JSON, and the run moves on. The log says so in the
+"Check planner access" step.
+
+Without any key the run still works. The offline planner then builds the video from a library
+of eight real, runnable demos (decorators, generators, dataclasses, asyncio, queues, HTTP,
+SQLite, caching). Those runs contain genuine code and terminal scenes with captured output,
+but the narration is shorter and more generic than an LLM plan. Add `GROQ_API_KEY` for
+long-form depth.
 
 ## Cost
 
@@ -150,6 +156,7 @@ ytauto/
   config.py         input parsing and formats
   planner.py        LLM -> scene plan (topic or script)
   fallback_planner.py  offline plan when no LLM is available
+  demos.py          eight runnable programs used by the offline planner
   scene.py          typed scene models and validation
   sandbox.py        runs demo projects, captures output
   tts.py            Kokoro text-to-speech with espeek fallback

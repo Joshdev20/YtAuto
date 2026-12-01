@@ -14,8 +14,12 @@ The pipeline has seven stages. Each one degrades gracefully instead of failing t
   in batches of 4-5. The model chooses a visual per beat and is told not to touch the words.
   The pipeline re-applies the original text afterwards, so the script is never rewritten.
 
-If every provider fails, `fallback_planner.py` builds a structural overview from the topic,
-or keeps the creator's script and derives bullets from it.
+If every provider fails, `fallback_planner.py` takes over. With a topic it matches the
+subject against `ytauto/demos.py`, a library of eight complete programs (decorators,
+generators, dataclasses, asyncio, bounded queues, HTTP round trips, SQLite queries, caching).
+Each match contributes a code scene and a terminal scene that runs the program for real, plus
+a diagram of the flow. Topics that match nothing get a structural overview instead. With a
+pasted script, the creator's narration is kept and the bullets are derived from it.
 
 The model never writes terminal output, HTTP responses, benchmark numbers or quotes. The
 prompt forbids it, and the schema has no field for it.

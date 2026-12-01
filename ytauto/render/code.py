@@ -64,7 +64,7 @@ def render_code(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Im
 
     lines = code.content.split("\n") or [""]
     longest = max((len(line) for line in lines), default=1)
-    size = 30 if theme.vertical else 26
+    size = 34 if theme.vertical else 26
     while size > 12:
         mono = theme.mono(size)
         advance = mono.getlength("M")
@@ -220,7 +220,7 @@ def render_terminal(frame: Frame, t: float, clock: float, canvas: Image.Image) -
         content_h -= head_h
     bar_h = theme.px(44)
     pad = theme.px(22)
-    font_size = 23 if theme.vertical else 21
+    font_size = 29 if theme.vertical else 21
     mono = theme.mono(font_size)
     line_h = int(font_size * 1.55)
     text_w = content_w - pad * 2

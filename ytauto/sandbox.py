@@ -29,8 +29,8 @@ log = get_logger("ytauto.sandbox")
 
 ALLOWED_COMMAND = re.compile(r"^(python3?|node|bash|sh)(\s|$)")
 FORBIDDEN = re.compile(
-    r"(pip|pip3|npm|npx|yarn|apt|apt-get|curl|wget|git|sudo|docker|ssh|scp|rm\s+-rf|"
-    r"mkfs|dd\s+if=|chmod\s+777|>[^&]|&&|\|\||;|`|\$\()"
+    r"\b(pip3?|npm|npx|yarn|apt-get|apt|curl|wget|git|sudo|docker|ssh|scp|mkfs)\b|"
+    r"\brm\s+-rf\b|\bdd\s+if=|\bchmod\s+777\b|>[^&]|&&|\|\||;|`|\$\("
 )
 MAX_FILES = 10
 MAX_FILE_BYTES = 40_000
