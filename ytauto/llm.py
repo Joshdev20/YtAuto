@@ -28,6 +28,11 @@ class Provider:
     api_key: str
     model: str
     label: str
+    alt_models: tuple[str, ...] = ()
+
+    @property
+    def models(self) -> tuple[str, ...]:
+        return (self.model, *self.alt_models)
 
 
 def _env(name: str, default: str = "") -> str:
@@ -45,6 +50,11 @@ def available_providers() -> list[Provider]:
                 api_key=github_token,
                 model=_env("GITHUB_MODELS_MODEL", "openai/gpt-4o-mini"),
                 label="GitHub Models",
+                alt_models=(
+                    "openai/gpt-4.1-mini",
+                    "meta/Llama-3.3-70B-Instruct",
+                    "mistral-ai/Mistral-Small-3.1-25B-Instruct",
+                ),
             )
         )
     if _env("GROQ_API_KEY"):
@@ -55,6 +65,7 @@ def available_providers() -> list[Provider]:
                 api_key=_env("GROQ_API_KEY"),
                 model=_env("GROQ_MODEL", "llama-3.3-70b-versatile"),
                 label="Groq",
+                alt_models=("llama-3.1-8b-instant",),
             )
         )
     if _env("GEMINI_API_KEY"):
@@ -65,6 +76,7 @@ def available_providers() -> list[Provider]:
                 api_key=_env("GEMINI_API_KEY"),
                 model=_env("GEMINI_MODEL", "gemini-2.5-flash"),
                 label="Gemini",
+                alt_models=("gemini-2.5-flash-lite",),
             )
         )
     if _env("OPENAI_API_KEY") and _env("OPENAI_BASE_URL"):
@@ -119,33 +131,42 @@ class LLMClient:
             raise LLMUnavailable("no LLM provider configured")
         last_error: Exception | None = None
         for provider in self.providers:
-            for attempt in range(2):
-                try:
-                    text = self._request(
-                        provider, system, user, max_tokens, temperature, json_mode, timeout
-                    )
-                    if text.strip():
-                        log.info("LLM response from %s (%d chars)", provider.label, len(text))
-                        return text
-                    raise RuntimeError("empty response")
-                except Exception as exc:  # noqa: BLE001 - fall through to next provider
-                    last_error = exc
-                    status = getattr(getattr(exc, "response", None), "status_code", None)
-                    log.warning(
-                        "LLM %s attempt %d failed%s: %s",
-                        provider.label,
-                        attempt + 1,
-                        f" (HTTP {status})" if status else "",
-                        str(exc)[:200],
-                    )
-                    if status in (401, 403, 404):
-                        break
-                    time.sleep(1.5 * (attempt + 1))
+            unauthorised = False
+            for model in provider.models:
+                for attempt in range(2):
+                    try:
+                        text = self._request(
+                            provider, model, system, user, max_tokens, temperature, json_mode, timeout
+                        )
+                        if text.strip():
+                            log.info("LLM response from %s/%s (%d chars)", provider.label, model, len(text))
+                            return text
+                        raise RuntimeError("empty response")
+                    except Exception as exc:  # noqa: BLE001 - fall through to next model
+                        last_error = exc
+                        status = getattr(getattr(exc, "response", None), "status_code", None)
+                        log.warning(
+                            "LLM %s/%s attempt %d failed%s: %s",
+                            provider.label,
+                            model,
+                            attempt + 1,
+                            f" (HTTP {status})" if status else "",
+                            str(exc)[:240],
+                        )
+                        if status in (401, 403):
+                            unauthorised = True
+                            break
+                        if status == 404:
+                            break
+                        time.sleep(1.5 * (attempt + 1))
+                if unauthorised:
+                    break
         raise LLMUnavailable(str(last_error) if last_error else "all providers failed")
 
     def _request(
         self,
         provider: Provider,
+        model: str,
         system: str,
         user: str,
         max_tokens: int,
@@ -154,7 +175,7 @@ class LLMClient:
         timeout: int,
     ) -> str:
         payload: dict[str, Any] = {
-            "model": provider.model,
+            "model": model,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
@@ -164,18 +185,26 @@ class LLMClient:
         }
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
+        headers = {
+            "Authorization": f"Bearer {provider.api_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        if provider.name == "github":
+            headers["X-GitHub-Api-Version"] = "2022-11-28"
         response = self.session.post(
             f"{provider.base_url.rstrip('/')}/chat/completions",
-            headers={
-                "Authorization": f"Bearer {provider.api_key}",
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-            },
+            headers=headers,
             data=json.dumps(payload),
             timeout=timeout,
         )
         if response.status_code >= 400:
             raise RuntimeError(f"{provider.label} HTTP {response.status_code}: {response.text[:300]}")
+        content_type = response.headers.get("content-type", "")
+        if "json" not in content_type:
+            raise RuntimeError(
+                f"{provider.label} returned {content_type or 'no content-type'}: {response.text[:160]!r}"
+            )
         data = response.json()
         return data["choices"][0]["message"]["content"]
 

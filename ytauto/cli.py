@@ -25,39 +25,44 @@ def check_environment() -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Generate a technical explainer video.")
-    parser.add_argument("--topic", default="", help="video topic")
-    parser.add_argument("--script", default="", help="full narration script")
-    parser.add_argument("--script-file", default="", help="read the script from a file")
-    parser.add_argument("--format", choices=["shorts", "long"], default="long")
-    parser.add_argument("--seconds", type=int, default=0)
-    parser.add_argument("--quality", choices=["1080p", "720p"], default="1080p")
-    parser.add_argument("--voice", default="am_michael")
-    parser.add_argument("--speed", type=float, default=1.05)
-    parser.add_argument("--no-music", action="store_true")
-    parser.add_argument("--no-stock", action="store_true")
-    parser.add_argument("--skip-llm", action="store_true")
-    parser.add_argument("--out", default="out")
+    parser.add_argument("--topic", help="video topic")
+    parser.add_argument("--script", help="full narration script")
+    parser.add_argument("--script-file", help="read the script from a file")
+    parser.add_argument("--format", choices=["shorts", "long"])
+    parser.add_argument("--seconds", type=int)
+    parser.add_argument("--quality", choices=["1080p", "720p"])
+    parser.add_argument("--voice")
+    parser.add_argument("--speed", type=float)
+    parser.add_argument("--no-music", action="store_true", default=None)
+    parser.add_argument("--no-stock", action="store_true", default=None)
+    parser.add_argument("--skip-llm", action="store_true", default=None)
+    parser.add_argument("--out")
     parser.add_argument("--json", action="store_true", help="print a JSON result line")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    # Flags override the environment only when the caller actually passed them,
+    # so a GitHub Actions job can configure everything through env alone.
     for key, value in (
         ("VIDEO_TOPIC", args.topic),
         ("VIDEO_SCRIPT", args.script),
         ("VIDEO_FORMAT", args.format),
-        ("VIDEO_SECONDS", str(args.seconds)),
+        ("VIDEO_SECONDS", args.seconds),
         ("VIDEO_QUALITY", args.quality),
         ("VIDEO_VOICE", args.voice),
-        ("SPEECH_SPEED", str(args.speed)),
-        ("BACKGROUND_MUSIC", "false" if args.no_music else "true"),
-        ("USE_STOCK_FOTAGE", "false" if args.no_stock else "true"),
-        ("SKIP_LLM", "true" if args.skip_llm else "false"),
+        ("SPEECH_SPEED", args.speed),
         ("OUTPUT_DIR", args.out),
     ):
-        if value not in ("", "0"):
-            os.environ[key] = value
+        if value is not None and value != "":
+            os.environ[key] = str(value)
+    if args.no_music:
+        os.environ["BACKGROUND_MUSIC"] = "false"
+    if args.no_stock:
+        os.environ["USE_STOCK_FOOTAGE"] = "false"
+    if args.skip_llm:
+        os.environ["SKIP_LLM"] = "true"
     if args.script_file:
         os.environ["VIDEO_SCRIPT"] = Path(args.script_file).read_text(encoding="utf-8")
 
