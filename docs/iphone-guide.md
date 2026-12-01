@@ -18,12 +18,15 @@ Only do this once. Open the repo, then:
 
 | Name | Value | Needed? |
 | --- | --- | --- |
+| `GROQ_API_KEY` | free key from console.groq.com | Recommended. Full-length scripts, better pacing |
 | `PIXABAY_API_KEY` | your free key from pixabay.com/api/docs | Optional, enables stock footage |
-| `GROQ_API_KEY` | free key from console.groq.com | Optional backup planner |
-| `GEMINI_API_KEY` | free key from aistudio.google.com | Optional backup planner |
+| `GEMINI_API_KEY` | free key from aistudio.google.com | Optional second planner |
 
-Planning already works without any secret because the workflow uses GitHub Models with its
-own free token. Add `PIXABAY_API_KEY` if you want stock footage scenes.
+The run works with no secrets at all. The workflow tries GitHub Models with its own token
+first; when your account has no Models access that answers with a plain `OK` and the run
+moves on to the built-in planner, which writes real code and terminal scenes from eight
+runnable demos. Add `GROQ_API_KEY` when you want the planner to write full 5-15 minute
+scripts instead of a shorter structural one.
 
 In the GitHub app: repo -> **Settings** (gear) -> **Secrets and variables** -> **Actions** ->
 **New repository secret**.
