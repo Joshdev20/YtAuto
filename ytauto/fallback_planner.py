@@ -67,50 +67,56 @@ def build_fallback_plan(spec: VideoSpec) -> Plan:
     return normalised
 
 
+def scene_for_beat(
+    beat: str,
+    index: int,
+    shown_code: set[str],
+    shown_terminal: set[str],
+) -> Scene:
+    """Build a scene for one script beat, reusing a demo when the beat names one."""
+    first_sentence = re.split(r"(?<=[.!?])\s+", beat)[0]
+    kind = "title" if index == 0 else "bullets"
+    extra: dict = {}
+    if index:
+        matches = find_demos(beat, limit=1, strict=True)
+        if matches:
+            demo = matches[0]
+            if demo.key not in shown_code:
+                shown_code.add(demo.key)
+                kind = "code"
+                extra = {
+                    "code": CodeBlock(
+                        language="python",
+                        filename=demo.filename,
+                        content=demo.code,
+                        highlight_lines=list(demo.highlight),
+                    ),
+                    "caption": "A complete, runnable example",
+                }
+            elif demo.key not in shown_terminal:
+                shown_terminal.add(demo.key)
+                kind = "terminal"
+                extra = {
+                    "demo": DemoSpec(
+                        files=[DemoFile(path=demo.filename, content=demo.code)],
+                        commands=[demo.command],
+                    ),
+                    "terminal": TerminalBlock(command=demo.command, cwd="~/demo"),
+                }
+    return Scene(
+        kind=kind,
+        heading=_heading_from(first_sentence),
+        narration=beat,
+        bullets=_key_phrases(beat, limit=4 if index else 3),
+        **extra,
+    )
+
+
 def _script_plan(spec: VideoSpec) -> Plan:
     beats = split_script(spec.script, fmt=spec.fmt)
-    scenes: list[Scene] = []
     shown_code: set[str] = set()
     shown_terminal: set[str] = set()
-    for index, beat in enumerate(beats):
-        first_sentence = re.split(r"(?<=[.!?])\s+", beat)[0]
-        kind = "bullets"
-        extra: dict = {}
-        if index:
-            matches = find_demos(beat, limit=1, strict=True)
-            if matches:
-                demo = matches[0]
-                if demo.key not in shown_code:
-                    shown_code.add(demo.key)
-                    kind = "code"
-                    extra = {
-                        "code": CodeBlock(
-                            language="python",
-                            filename=demo.filename,
-                            content=demo.code,
-                            highlight_lines=list(demo.highlight),
-                        ),
-                        "caption": "A complete, runnable example",
-                    }
-                elif demo.key not in shown_terminal:
-                    shown_terminal.add(demo.key)
-                    kind = "terminal"
-                    extra = {
-                        "demo": DemoSpec(
-                            files=[DemoFile(path=demo.filename, content=demo.code)],
-                            commands=[demo.command],
-                        ),
-                        "terminal": TerminalBlock(command=demo.command, cwd="~/demo"),
-                    }
-        scenes.append(
-            Scene(
-                kind="title" if index == 0 else kind,
-                heading=_heading_from(first_sentence),
-                narration=beat,
-                bullets=_key_phrases(beat, limit=4 if index else 3),
-                **extra,
-            )
-        )
+    scenes = [scene_for_beat(beat, index, shown_code, shown_terminal) for index, beat in enumerate(beats)]
     if scenes:
         scenes[0].kind = "title"
         scenes.append(

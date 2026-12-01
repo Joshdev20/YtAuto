@@ -164,6 +164,8 @@ class Planner:
         self.client = client
         self.spec = spec
         self.fmt = spec.fmt
+        self._shown_code: set[str] = set()
+        self._shown_terminal: set[str] = set()
 
     # ------------------------------------------------------------------ entry
     def build(self) -> Plan:
@@ -276,6 +278,7 @@ class Planner:
         if not beats:
             raise LLMUnavailable("script contained no usable sentences")
         scenes: list[Scene] = []
+        fell_back = False
         batch_size = 5 if self.fmt == "shorts" else 4
         for start in range(0, len(beats), batch_size):
             batch = beats[start : start + batch_size]
@@ -294,6 +297,7 @@ class Planner:
                 log.warning("script batch %d failed: %s", start // batch_size + 1, exc)
                 produced = []
             if len(produced) != len(batch):
+                fell_back = True
                 produced = [self._script_fallback_scene(beat, start + i) for i, beat in enumerate(batch)]
             else:
                 for beat, scene in zip(batch, produced):
@@ -302,25 +306,17 @@ class Planner:
 
         title = derive_title(self.spec.script, self.spec.topic)
         plan = Plan(title=title, source="script", scenes=scenes)
+        if fell_back:
+            plan.notes.append("Some scenes used the built-in layout because the LLM was unavailable.")
         return normalise_plan(
             plan, fmt=self.fmt, target_seconds=self.spec.target_seconds,
             use_stock=self.spec.use_stock_footage,
         )
 
     def _script_fallback_scene(self, beat: str, index: int) -> Scene:
-        lowered = beat.lower()
-        if any(word in lowered for word in ("code", "function", "class", "variable", "method")):
-            kind = "bullets"
-        elif any(word in lowered for word in ("first", "then", "next", "finally", "step")):
-            kind = "bullets"
-        else:
-            kind = "bullets"
-        return Scene(
-            kind=kind,
-            heading=beat.split(".")[0][:60],
-            narration=beat,
-            bullets=_key_phrases(beat),
-        )
+        from .fallback_planner import scene_for_beat
+
+        return scene_for_beat(beat, index, self._shown_code, self._shown_terminal)
 
 
 def _key_phrases(text: str, limit: int = 4) -> list[str]:

@@ -96,6 +96,10 @@ class LLMUnavailable(RuntimeError):
     pass
 
 
+class ProviderBroken(RuntimeError):
+    """The endpoint answered, but not with an OpenAI-style payload."""
+
+
 class LLMClient:
     def __init__(self, preferred: str = "auto"):
         all_providers = available_providers()
@@ -153,7 +157,7 @@ class LLMClient:
                             f" (HTTP {status})" if status else "",
                             str(exc)[:240],
                         )
-                        if status in (401, 403):
+                        if status in (401, 403) or isinstance(exc, ProviderBroken):
                             unauthorised = True
                             break
                         if status == 404:
@@ -202,7 +206,7 @@ class LLMClient:
             raise RuntimeError(f"{provider.label} HTTP {response.status_code}: {response.text[:300]}")
         content_type = response.headers.get("content-type", "")
         if "json" not in content_type:
-            raise RuntimeError(
+            raise ProviderBroken(
                 f"{provider.label} returned {content_type or 'no content-type'}: {response.text[:160]!r}"
             )
         data = response.json()
