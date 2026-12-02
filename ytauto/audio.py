@@ -142,11 +142,13 @@ def build_narration_track(scene_audio: list[tuple[Path, float]], total_duration:
         if data.ndim > 1:
             data = data.mean(axis=1)
         if rate != SR:
-            # Linear resample; narration is speech at 24 kHz.
-            ratio = SR / rate
-            indices = np.arange(0, len(data) * ratio).astype(np.int64)
-            indices = indices[indices < len(data)]
-            data = data[indices]
+            # Kokoro speaks at 24 kHz; resample properly, otherwise the voice
+            # plays back almost twice as fast and an octave high.
+            new_len = int(round(len(data) * SR / rate))
+            if new_len > 0 and len(data) > 1:
+                source = np.arange(len(data), dtype=np.float64)
+                target = np.linspace(0.0, len(data) - 1.0, new_len)
+                data = np.interp(target, source, data).astype(np.float32)
         offset = int(start * SR)
         end = min(total, offset + len(data))
         if offset >= total:

@@ -195,10 +195,10 @@ class Theme:
             (int(w * (0.15 if variant % 2 == 0 else 0.85)), int(h * 0.9), "#1E1B4B"),
         ]
         for cx, cy, color in spots:
-            radius = int(min(w, h) * 0.55)
+            radius = int(min(w, h) * 0.5)
             for i in range(6, 0, -1):
                 r = int(radius * i / 6)
-                alpha = 10 if i == 6 else 4
+                alpha = 7 if i == 6 else 2
                 gdraw.ellipse(
                     [cx - r, cy - r * 0.7, cx + r, cy + r * 0.7],
                     fill=_scale_color(color, alpha / 100),
@@ -216,9 +216,10 @@ class Theme:
                 gd.ellipse([x - dot, y - dot, x + dot, y + dot], fill=(255, 255, 255, 12))
         img = Image.alpha_composite(img.convert("RGBA"), grid).convert("RGB")
 
-        # Vignette.
-        vignette = _vignette(w, h)
-        img = Image.composite(img, Image.new("RGB", (w, h), "#000000"), vignette)
+        # Edge shade. A rounded-rectangle falloff keeps the corners calm without
+        # drawing an ellipse over the frame, which reads as a spotlight on a phone.
+        shade = _edge_shade(w, h)
+        img = Image.composite(Image.eval(img, lambda value: int(value * 0.80)), img, shade)
         self._bg_cache[key] = img
         return img.copy()
 
@@ -338,17 +339,17 @@ def _screen(base: Image.Image, glow: Image.Image) -> Image.Image:
     return ImageChops.add(base, glow, scale=1.0, offset=0)
 
 
-def _vignette(w: int, h: int) -> Image.Image:
-    mask = Image.new("L", (w, h), 0)
+def _edge_shade(w: int, h: int) -> Image.Image:
+    """Mask that is black in the middle and white at the frame edge."""
+    mask = Image.new("L", (w, h), 255)
     draw = ImageDraw.Draw(mask)
-    steps = 26
-    for i in range(steps):
-        t = i / steps
-        inset_x = int(w * 0.5 * t * 0.9)
-        inset_y = int(h * 0.5 * t * 0.9)
-        value = int(255 * (1 - t * 0.55))
-        draw.ellipse([inset_x, inset_y, w - inset_x, h - inset_y], fill=value)
-    return mask.filter(ImageFilter.GaussianBlur(int(min(w, h) * 0.03)))
+    inset = int(min(w, h) * 0.09)
+    draw.rounded_rectangle(
+        [inset, inset, w - inset, h - inset],
+        radius=int(min(w, h) * 0.08),
+        fill=0,
+    )
+    return mask.filter(ImageFilter.GaussianBlur(int(min(w, h) * 0.075)))
 
 
 def add_grain(img: Image.Image, amount: float = 5.0, seed: int = 0) -> Image.Image:

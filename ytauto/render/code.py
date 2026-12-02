@@ -41,6 +41,39 @@ def _wrap_mono(text: str, font, max_width: float) -> list[str]:
     return lines
 
 
+def _wrap_tokens(tokens, font, max_width: float, indent: str = ""):
+    """Wrap a highlighted token stream into rows, breaking at spaces where possible."""
+    chars: list[tuple[str, tuple]] = [(char, color) for chunk, color in tokens for char in chunk]
+    rows: list[list[tuple[str, tuple]]] = []
+    current: list[tuple[str, tuple]] = []
+    width = 0.0
+    for char, color in chars:
+        char_w = font.getlength(char)
+        if current and width + char_w > max_width:
+            cut = None
+            for index in range(len(current) - 1, max(0, len(current) - 40), -1):
+                if current[index][0] == " ":
+                    cut = index
+                    break
+            if cut is not None:
+                rows.append(current[:cut])
+                rest = current[cut + 1:]
+                current = [(char_, color_) for char_, color_ in rest] + [(char, color)]
+            else:
+                rows.append(current)
+                current = [(char, color)]
+            width = sum(font.getlength(item[0]) for item in current)
+            continue
+        current.append((char, color))
+        width += char_w
+    rows.append(current)
+
+    if indent:
+        prefix = [(char, "#8892A0") for char in indent]
+        rows = [rows[0]] + [prefix + row for row in rows[1:]]
+    return rows or [[]]
+
+
 def render_code(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Image.Image:
     theme = frame.theme
     scene = frame.scene
@@ -63,40 +96,44 @@ def render_code(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Im
     strip_h = theme.px(40) if scene.caption else 0
 
     lines = code.content.split("\n") or [""]
-    longest = max((len(line) for line in lines), default=1)
-    size = 34 if theme.vertical else 26
-    while size > 12:
-        mono = theme.mono(size)
-        advance = mono.getlength("M")
-        gutter_w = int(len(str(len(lines))) * advance) + theme.px(20)
-        if longest * advance <= content_w - pad_x * 2 - gutter_w:
-            break
-        size -= 1
-    line_h = int(size * 1.62)
-    needed = bar_h + pad_y * 2 + len(lines) * line_h + strip_h
-    while size > 12 and needed > content_h:
-        size -= 1
-        line_h = int(size * 1.62)
-        needed = bar_h + pad_y * 2 + len(lines) * line_h + strip_h
+    highlighted = highlight_lines("\n".join(lines), code.language)
 
-    mono = theme.mono(size)
-    advance = mono.getlength("M")
-    gutter_w = int(len(str(len(lines))) * advance) + theme.px(20)
-    text_w = content_w - pad_x * 2 - gutter_w
-    max_lines = max(1, (content_h - bar_h - pad_y * 2 - strip_h) // line_h)
-    truncated = len(lines) > max_lines
-    if truncated:
-        lines = lines[: max_lines - 1] + ["…"]
-        needed = bar_h + pad_y * 2 + len(lines) * line_h + strip_h
+    def layout(size: int):
+        font = theme.mono(size)
+        advance = font.getlength("M")
+        gutter = int(len(str(len(lines))) * advance) + theme.px(20)
+        width = content_w - pad_x * 2 - gutter
+        rows: list[tuple[int, bool, list[tuple[str, tuple]], int]] = []
+        for index, tokens in enumerate(highlighted, 1):
+            source = lines[index - 1] if index - 1 < len(lines) else ""
+            depth = min(8, len(source) - len(source.lstrip()))
+            offset = int(font.getlength(" ") * depth)
+            for part, pieces in enumerate(_wrap_tokens(tokens, font, width - offset)):
+                rows.append((index, part > 0, pieces, offset))
+        height = int(size * 1.62)
+        total = bar_h + pad_y * 2 + len(rows) * height + strip_h
+        return font, gutter, width, rows, height, total
+
+    # Largest size that still fits the frame: vertical shorts get much bigger
+    # type than 16:9, and long lines wrap instead of forcing the text smaller.
+    size = 44 if theme.vertical else 26
+    mono, gutter_w, text_w, rows, line_h, needed = layout(size)
+    while size > 14 and needed > content_h:
+        size -= 2
+        mono, gutter_w, text_w, rows, line_h, needed = layout(size)
+
+    max_rows = max(1, (content_h - bar_h - pad_y * 2 - strip_h) // line_h)
+    if len(rows) > max_rows:
+        rows = rows[: max_rows - 1] + [(0, False, [("…", theme.palette.dim)], 0)]
+        needed = bar_h + pad_y * 2 + len(rows) * line_h + strip_h
 
     total_h = cy1 - cy0
-    RATIO = 0.26 if theme.vertical else 0.22
-    box_h = max(int((total_h - head_h) * RATIO), min(total_h - head_h, needed))
+    box_h = min(total_h - head_h, needed)
     group_top = cy0 + (total_h - head_h - box_h) // 2
     x0, x1 = cx0, cx1
     y0 = group_top + head_h
     y1 = y0 + box_h
-    win_w, win_h = x1 - x0, y1 - y0
+    win_w = x1 - x0
     layer, draw = new_layer(canvas.size)
     radius = theme.px(14)
 
@@ -132,14 +169,13 @@ def render_code(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Im
 
     text_x = x0 + pad_x + gutter_w
     text_y = y0 + bar_h + pad_y
-    highlighted = highlight_lines("\n".join(lines), code.language)
-    total_chars = sum(len(line) for line in lines) + len(lines)
+    total_chars = sum(len(piece) for _, _, pieces, _ in rows for piece, _ in pieces) + len(rows)
     typed = ease(clamp01(t / 0.58))
     chars_left = int(total_chars * typed)
 
-    for line_no in code.highlight_lines:
-        if 1 <= line_no <= len(lines):
-            ly = text_y + (line_no - 1) * line_h
+    for row, (source_line, _, _, _) in enumerate(rows):
+        if source_line in code.highlight_lines:
+            ly = text_y + row * line_h
             draw.rounded_rectangle(
                 [x0 + theme.px(8), ly - theme.px(2), x1 - theme.px(8), ly + line_h - theme.px(2)],
                 radius=theme.px(4), fill=rgba(theme.palette.accent, 22),
@@ -149,28 +185,29 @@ def render_code(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Im
                 radius=1, fill=rgba(theme.palette.accent, 210),
             )
 
+    num_font = theme.mono(max(10, size - 3))
     cursor_pos: tuple[float, float] | None = None
-    for row, tokens in enumerate(highlighted[: len(lines)]):
+    for row, (source_line, continuation, pieces, offset) in enumerate(rows):
         ly = text_y + row * line_h
         if ly > y1 - pad_y:
             break
-        num = str(row + 1)
-        num_font = theme.mono(max(10, size - 2))
-        num_w = draw.textlength(num, font=num_font)
-        draw.text((x0 + pad_x + gutter_w - theme.px(14) - num_w, ly),
-                  num, font=num_font, fill=rgba(theme.palette.dim, 150))
+        if source_line and not continuation:
+            num = str(source_line)
+            num_w = draw.textlength(num, font=num_font)
+            draw.text((x0 + pad_x + gutter_w - theme.px(14) - num_w, ly),
+                      num, font=num_font, fill=rgba(theme.palette.dim, 150))
         if chars_left <= 0:
             continue
-        x = text_x
-        for chunk, color in tokens:
+        x = text_x + offset
+        for piece, color in pieces:
             if chars_left <= 0:
                 break
-            piece = chunk[:chars_left]
-            chars_left -= len(piece)
-            if piece:
-                draw.text((x, ly), piece, font=mono, fill=rgba(color, 255))
-                x += mono.getlength(piece)
-            if len(piece) < len(chunk):
+            shown = piece[:chars_left]
+            chars_left -= len(shown)
+            if shown:
+                draw.text((x, ly), shown, font=mono, fill=rgba(color, 255))
+                x += mono.getlength(shown)
+            if len(shown) < len(piece):
                 cursor_pos = (x, ly)
         chars_left -= 1
         if chars_left >= 0:
@@ -220,21 +257,32 @@ def render_terminal(frame: Frame, t: float, clock: float, canvas: Image.Image) -
         content_h -= head_h
     bar_h = theme.px(44)
     pad = theme.px(22)
-    font_size = 29 if theme.vertical else 21
-    mono = theme.mono(font_size)
-    line_h = int(font_size * 1.55)
-    text_w = content_w - pad * 2
-
     command = terminal.command or (scene.demo.commands[-1] if scene.demo and scene.demo.commands else "")
-    wrapped: list[tuple[str, str]] = []
-    for line in terminal.lines:
-        for piece in _wrap_mono(strip_ansi(line.text), mono, text_w):
-            wrapped.append((piece, line.kind))
-
     status_h = theme.px(26) if terminal.exit_code is not None else 0
-    needed = bar_h + pad * 2 + line_h * (1 + len(wrapped)) + status_h + theme.px(12)
+    text_w = content_w - pad * 2
     total_h = cy1 - cy0
-    box_h = min(total_h - head_h, max(needed, int((total_h - head_h) * 0.16)))
+
+    def _fit(candidate: int) -> tuple[int, object, int, list[tuple[str, str]], int]:
+        font = theme.mono(candidate)
+        step = int(candidate * 1.55)
+        rows: list[tuple[str, str]] = []
+        for line in terminal.lines:
+            for piece in _wrap_mono(strip_ansi(line.text), font, text_w):
+                rows.append((piece, line.kind))
+        height = bar_h + pad * 2 + step * (1 + len(rows)) + status_h + theme.px(12)
+        return step, font, candidate, rows, height
+
+    target_h = int((total_h - head_h) * (0.55 if theme.vertical else 0.5))
+    font_size = 20 if theme.vertical else 18
+    mono = theme.mono(font_size)
+    line_h, wrapped, needed = int(font_size * 1.55), [], 0
+    for candidate in range(40 if theme.vertical else 26, 15, -2):
+        step, font, size_try, rows, height = _fit(candidate)
+        line_h, mono, font_size, wrapped, needed = step, font, size_try, rows, height
+        if height <= target_h:
+            break
+    floor = 0.18 if theme.vertical else 0.16
+    box_h = min(total_h - head_h, max(needed, int((total_h - head_h) * floor)))
     group_top = cy0 + (total_h - head_h - box_h) // 2
     x0, x1 = cx0, cx1
     y0 = group_top + head_h
