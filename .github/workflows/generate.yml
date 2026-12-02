@@ -197,8 +197,21 @@ jobs:
         if: always()
         run: |
           ls -lh out/ || true
+          report=$(ls out/*.txt 2>/dev/null | head -n 1 || true)
+          if [ -n "$report" ]; then
+            cat "$report"
+          fi
           if [ -f out/*.mp4 ]; then
             du -h out/*.mp4
+            want="${{ inputs.duration_seconds }}"
+            if [ -z "$want" ]; then
+              if [ "${{ inputs.format }}" = "long" ]; then want=480; else want=45; fi
+            fi
+            have=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$(ls out/*.mp4 | head -n 1)")
+            short=$(python -c "import sys; print(1 if float('$have') < 0.6 * float('$want') else 0)")
+            if [ "$short" = "1" ]; then
+              echo "::warning::The video is $(printf '%.0f' "$have")s but you asked for ${want}s. The planner could not write a full script, so it used the offline planner. Add GEMINI_API_KEY or GROQ_API_KEY in Settings -> Secrets and variables -> Actions, then run again."
+            fi
           fi
 
       - name: Upload video artifact
