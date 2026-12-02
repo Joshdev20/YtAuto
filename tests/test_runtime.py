@@ -155,3 +155,32 @@ def test_stat_figure_must_appear_in_the_captured_output(tmp_path):
     assert bad.kind == "bullets"
     assert bad.stats == []
     assert "0.01s" not in bad.narration
+
+
+def test_terminal_downgrade_speaks_about_the_code_on_screen(tmp_path):
+    """Narration that described captured output must not survive its absence."""
+    from types import SimpleNamespace
+
+    from ytauto.pipeline import Pipeline
+    from ytauto.scene import CodeBlock, DemoFile, DemoSpec, Scene, TerminalBlock
+
+    sandbox = Sandbox(tmp_path / "work")
+    pipeline = SimpleNamespace(sandbox=sandbox, warnings=[], _downgrade_terminal=None)
+    pipeline._downgrade_terminal = Pipeline._downgrade_terminal.__get__(pipeline)
+    pipeline._replacement_narration = Pipeline._replacement_narration
+
+    scene = Scene(
+        kind="terminal",
+        heading="Run the search",
+        narration="The terminal prints the matching file paths and line numbers.",
+        demo=DemoSpec(files=[DemoFile(path="main.py", content="print('hi')")], commands=["python3 main.py"]),
+        terminal=TerminalBlock(command="python3 main.py"),
+        code=CodeBlock(language="python", filename="main.py", content="print('hi')"),
+    )
+
+    pipeline._downgrade_terminal(scene, "exit code 1")
+
+    assert scene.kind == "code"
+    assert "prints the matching file paths" not in scene.narration
+    assert "code" in scene.narration
+    assert "Run the search" in scene.narration

@@ -204,6 +204,15 @@ class Pipeline:
         if len(scene.bullets) < 2:
             scene.bullets = _bullets_from_narration(scene)
 
+    @staticmethod
+    def _replacement_narration(scene: Scene, what: str) -> str:
+        """Speak about what is on screen after a downgrade, not what failed."""
+        heading = (scene.heading or "this step").rstrip(".")
+        return (
+            f"The demo did not run in this render, so this is {what}: {heading}. "
+            "Run it yourself to see the output."
+        )
+
     def _downgrade_terminal(self, scene: Scene, reason: str) -> None:
         log.warning("scene %d: terminal demo failed (%s); showing code instead", scene.id, reason)
         self.warnings.append(f"scene {scene.id}: terminal demo failed ({reason})")
@@ -218,9 +227,11 @@ class Pipeline:
             scene.kind = "code"
             scene.code = code
             scene.terminal = None
+            scene.narration = self._replacement_narration(scene, "the code behind this step")
         else:
             scene.kind = "bullets"
             scene.bullets = _bullets_from_narration(scene)
+            scene.narration = self._replacement_narration(scene, "the key points of this step")
         scene.demo = None
 
     def _downgrade_api(self, scene: Scene, reason: str) -> None:
@@ -228,9 +239,11 @@ class Pipeline:
         self.warnings.append(f"scene {scene.id}: API demo failed ({reason})")
         if scene.diagram and len(scene.diagram.nodes) >= 2:
             scene.kind = "diagram"
+            scene.narration = self._replacement_narration(scene, "the request path as a diagram")
         else:
             scene.kind = "bullets"
             scene.bullets = _bullets_from_narration(scene)
+            scene.narration = self._replacement_narration(scene, "the key points of this call")
         scene.api = None
         scene.demo = None
 
