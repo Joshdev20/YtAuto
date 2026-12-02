@@ -173,6 +173,15 @@ jobs:
           python --version
           ffmpeg -version | head -n 1
 
+      - name: Check keys present
+        run: |
+          python - <<'PY'
+          import os
+
+          for name in ("PIXABAY_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY"):
+              print(f"{name}: {'set' if os.environ.get(name) else 'MISSING'}")
+          PY
+
       - name: Check planner access
         continue-on-error: true
         run: |
