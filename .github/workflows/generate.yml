@@ -126,11 +126,20 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
 
-      - name: Install FFmpeg, espeak-ng and fonts
+      - name: Check FFmpeg and install espeak-ng
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg espeak-ng fonts-dejavu-core
+          # The runner image already ships FFmpeg; installing it again costs
+          # roughly ten minutes of apt work per run.
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          fi
+          if ! command -v espeak-ng >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends espeak-ng
+          fi
           ffmpeg -version | head -n 1
+          espeak-ng --version | head -n 1
 
       - name: Restore Kokoro models
         uses: actions/cache@v4
