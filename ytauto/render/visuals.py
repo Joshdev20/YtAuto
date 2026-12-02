@@ -180,6 +180,9 @@ def render_bullets(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
     top = y0 + head_h + theme.px(46 if not theme.vertical else 34)
     available = y1 - top
     row_h = min(available / max(1, len(bullets)), theme.px(160 if not theme.vertical else 150))
+    slack = max(0.0, available - row_h * len(bullets))
+    top += slack * (0.34 if not theme.vertical else 0.18)
+    available = y1 - top
     text_font = theme.sans(33 if theme.vertical else 38)
     radius = theme.px(24 if theme.vertical else 22)
     circle_x = x0 + radius
