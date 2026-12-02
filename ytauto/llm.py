@@ -41,26 +41,26 @@ def _env(name: str, default: str = "") -> str:
 
 def available_providers() -> list[Provider]:
     providers: list[Provider] = []
-    if _env("GROQ_API_KEY"):
-        providers.append(
-            Provider(
-                name="groq",
-                base_url="https://api.groq.com/openai/v1",
-                api_key=_env("GROQ_API_KEY"),
-                model=_env("GROQ_MODEL", "llama-3.3-70b-versatile"),
-                label="Groq",
-                alt_models=("llama-3.1-8b-instant",),
-            )
-        )
     if _env("GEMINI_API_KEY"):
         providers.append(
             Provider(
                 name="gemini",
                 base_url="https://generativelanguage.googleapis.com/v1beta/openai",
                 api_key=_env("GEMINI_API_KEY"),
-                model=_env("GEMINI_MODEL", "gemini-2.5-flash"),
+                model=_env("GEMINI_MODEL", "gemini-3.1-flash-lite"),
                 label="Gemini",
-                alt_models=("gemini-2.5-flash-lite",),
+                alt_models=("gemini-flash-lite-latest", "gemini-3-flash-preview"),
+            )
+        )
+    if _env("GROQ_API_KEY"):
+        providers.append(
+            Provider(
+                name="groq",
+                base_url="https://api.groq.com/openai/v1",
+                api_key=_env("GROQ_API_KEY"),
+                model=_env("GROQ_MODEL", "openai/gpt-oss-120b"),
+                label="Groq",
+                alt_models=("openai/gpt-oss-20b", "qwen/qwen3.8-27b"),
             )
         )
     if _env("CEREBRAS_API_KEY"):
@@ -79,9 +79,9 @@ def available_providers() -> list[Provider]:
                 name="openrouter",
                 base_url="https://openrouter.ai/api/v1",
                 api_key=_env("OPENROUTER_API_KEY"),
-                model=_env("OPENROUTER_MODEL", "meta-llama/llama-3.3-70b-instruct:free"),
+                model=_env("OPENROUTER_MODEL", "nvidia/nemotron-3-ultra-550b-a55b:free"),
                 label="OpenRouter",
-                alt_models=("deepseek/deepseek-chat-v3-0324:free",),
+                alt_models=("google/gemma-4-31b-it:free",),
             )
         )
     if not providers and not _env("OPENAI_API_KEY"):
@@ -154,7 +154,7 @@ class LLMClient:
         for provider in self.providers:
             unauthorised = False
             for model in provider.models:
-                for attempt in range(2):
+                for attempt in range(3):
                     try:
                         text = self._request(
                             provider, model, system, user, max_tokens, temperature, json_mode, timeout
@@ -179,7 +179,15 @@ class LLMClient:
                             break
                         if status == 404:
                             break
-                        time.sleep(1.5 * (attempt + 1))
+                        retry_after = getattr(getattr(exc, "response", None), "headers", {}) or {}
+                        wait = 2.0 * (attempt + 1)
+                        try:
+                            wait = min(30.0, max(wait, float(retry_after.get("retry-after", 0))))
+                        except (TypeError, ValueError):
+                            pass
+                        if status == 400:
+                            break  # malformed generation; a different model may do better
+                        time.sleep(wait)
                 if unauthorised:
                     break
         raise LLMUnavailable(str(last_error) if last_error else "all providers failed")

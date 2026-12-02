@@ -89,9 +89,9 @@ Add these under **Settings -> Secrets and variables -> Actions**. All of them ar
 
 | Secret | Recommended | Why |
 | --- | --- | --- |
-| `GEMINI_API_KEY` | yes | Free planner with a generous daily limit. Key from aistudio.google.com. |
-| `GROQ_API_KEY` | optional | Second free planner. Key from console.groq.com. |
-| `OPENROUTER_API_KEY` | optional | Any free `:free` model, for example Llama 3.3 70B. |
+| `GEMINI_API_KEY` | yes | Free planner with a generous daily limit. Key from aistudio.google.com. Model `gemini-3.1-flash-lite`. |
+| `GROQ_API_KEY` | optional | Second free planner. Key from console.groq.com. Model `openai/gpt-oss-120b`. |
+| `OPENROUTER_API_KEY` | optional | Any free `:free` model. Default `nvidia/nemotron-3-ultra-550b-a55b:free`. |
 | `CEREBRAS_API_KEY` | optional | Another free planner. |
 | `PIXABAY_API_KEY` | optional | Stock footage. Without it, stock scenes become motion graphics. |
 | `OPENAI_API_KEY` + `OPENAI_BASE_URL` + `OPENAI_MODEL` | optional | Any OpenAI-compatible free endpoint. |
