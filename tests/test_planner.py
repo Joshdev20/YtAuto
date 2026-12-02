@@ -205,3 +205,34 @@ def test_script_plan_uses_matching_demos():
     assert all(scene.code and scene.code.content for scene in code_scenes)
     for scene in code_scenes:
         assert scene.narration in script
+
+
+def test_fit_duration_trims_an_over_budget_plan():
+    from ytauto.planner import fit_duration
+    from ytauto.scene import Plan, Scene
+
+    scenes = [Scene(kind="title", narration=" ".join(["word"] * 40))]
+    scenes += [
+        Scene(kind="code", narration=("This line explains the step. " * 8).strip())
+        for _ in range(12)
+    ]
+    scenes.append(Scene(kind="outro", narration=" ".join(["word"] * 30)))
+    plan = Plan(title="T", scenes=scenes)
+    original = plan.total_words
+
+    fitted = fit_duration(plan, target_seconds=45, speed=0.9)
+
+    assert fitted.total_words < original
+    assert fitted.total_words <= 45 * 2.55 * 0.9 * 1.2
+    assert fitted.scenes[-1].kind == "outro"
+    assert all(scene.narration.strip() for scene in fitted.scenes)
+    assert len(fitted.scenes) <= len(scenes)
+
+
+def test_fit_duration_leaves_a_short_plan_alone():
+    from ytauto.planner import fit_duration
+    from ytauto.scene import Plan, Scene
+
+    plan = Plan(title="T", scenes=[Scene(kind="title", narration="A short plan that already fits.")])
+    fitted = fit_duration(plan, target_seconds=60, speed=0.9)
+    assert fitted.total_words == plan.total_words

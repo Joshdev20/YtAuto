@@ -16,7 +16,7 @@ from .config import RuntimePaths, VideoSpec
 from .fallback_planner import build_fallback_plan
 from .llm import LLMClient, LLMUnavailable
 from .logging_utils import get_logger, stage
-from .planner import Planner
+from .planner import Planner, fit_duration
 from .render.scenes import SceneRenderer
 from .sandbox import Sandbox
 from .scene import (
@@ -72,6 +72,12 @@ class Pipeline:
 
         with stage("Planning", log):
             plan = self._build_plan()
+            plan = fit_duration(
+                plan,
+                self.spec.target_seconds,
+                self.spec.speech_speed,
+                min_scenes=5 if self.spec.fmt == "shorts" else 8,
+            )
         self.spec.title = plan.title
         log.info(
             "plan: %d scenes, %d words (~%.1f min), source=%s",

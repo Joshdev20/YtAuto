@@ -450,6 +450,64 @@ def estimate_duration(scenes: list[Scene], speed: float = 1.05) -> float:
     return words / (WORDS_PER_SECOND * max(0.7, speed))
 
 
+MIN_SCENE_WORDS = 12
+
+
+def _trim_to_words(text: str, allowed: int) -> str:
+    """Shorten narration to about `allowed` words, on a sentence boundary."""
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+    if not sentences:
+        return text
+    kept: list[str] = []
+    words = 0
+    for sentence in sentences:
+        count = len(sentence.split())
+        if kept and words + count > allowed * 1.15:
+            break
+        kept.append(sentence)
+        words += count
+        if words >= allowed:
+            break
+    return " ".join(kept)
+
+
+def fit_duration(plan: Plan, target_seconds: int, speed: float = 1.0,
+                 min_scenes: int = 5) -> Plan:
+    """Trim narration until the spoken length lands near the requested duration.
+
+    The planner overshoots its word budget often enough that a 45s short came
+    back at 90s. Trimming keeps every beat (and the ending) instead of dropping
+    scenes, unless the plan has more scenes than the budget can fill.
+    """
+    budget = int(target_seconds * WORDS_PER_SECOND * max(0.7, speed))
+    if plan.total_words <= budget * 1.05:
+        return plan
+
+    scenes = list(plan.scenes)
+    keep = max(min_scenes, budget // MIN_SCENE_WORDS)
+    if len(scenes) > keep:
+        outro = scenes[-1] if scenes[-1].kind == "outro" else None
+        head = scenes[: keep - (1 if outro else 0)]
+        scenes = head + ([outro] if outro else [])
+        log.info("trimmed %d scenes to fit %ds", len(plan.scenes) - len(scenes), target_seconds)
+
+    total = sum(scene.word_count for scene in scenes) or 1
+    remaining = budget
+    for index, scene in enumerate(scenes):
+        share = max(MIN_SCENE_WORDS, round(budget * scene.word_count / total))
+        if index == len(scenes) - 1:
+            share = max(MIN_SCENE_WORDS, remaining)
+        scene.narration = _trim_to_words(scene.narration, share)
+        remaining = max(MIN_SCENE_WORDS, remaining - scene.word_count)
+
+    while len(scenes) > min_scenes and sum(s.word_count for s in scenes) > budget * 1.15:
+        del scenes[-2 if scenes[-1].kind == "outro" else -1]
+    plan.scenes = scenes
+    log.info("fitted narration to %d words (~%.0fs) for a %ds target",
+             plan.total_words, estimate_duration(scenes, speed), target_seconds)
+    return plan
+
+
 def scene_budget(target_seconds: int, fmt: str) -> int:
     per_scene = 6.5 if fmt == "shorts" else 9.0
     return max(4, min(120, math.ceil(target_seconds / per_scene)))
