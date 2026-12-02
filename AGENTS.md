@@ -38,6 +38,13 @@ and `fallback_planner._demo_plan` turns each match into a code scene plus a term
 whose output is captured by the sandbox. Add a demo when you want the zero-key path to cover
 a new subject; run `pytest tests/test_runtime.py -k bundled_demo` after adding one.
 
+## Duration
+
+`fit_duration` in `ytauto/planner.py` trims narration to a word budget
+(`target_seconds * 2.55 * speed`) before audio is generated, because the planner routinely
+overshoots its own word budget. It trims on sentence boundaries so every beat survives, and
+only drops scenes when the per-scene word floor cannot fit.
+
 ## Visual system
 
 - `ytauto/render/motion.py` holds every entrance/exit curve (`ease`, `pop_line`,

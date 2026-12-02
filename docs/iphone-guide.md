@@ -115,8 +115,10 @@ build tutorial or a code breakdown never fills time with unrelated clips.
 | Standard explainer | long | 300-480 |
 | Deep dive | long | 600-900 |
 
-The pipeline does not pad a video to hit the target. If the generated script is shorter than
-the target, the video is shorter. Raise the target and the planner writes more scenes.
+The pipeline does not pad a video to hit the target, but it does trim narration when the
+script runs long, so the finished video lands within roughly 15% of the number you typed.
+Shorts stop at 59 seconds; long-form above about ten minutes gets close to the job time
+limit, so prefer 720p for the longest ones.
 
 ## Where the files are
 

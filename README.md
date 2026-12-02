@@ -158,6 +158,9 @@ Nothing here activates billing, paid plans or paid APIs. The workflow only uses 
 
 ## Limits
 
+- Finished length lands within about 15% of the requested duration. `fit_duration` trims
+  narration to a word budget before any audio is generated, so a 45s short renders in
+  roughly 45-55s instead of double.
 - A full 1080p long-form render is CPU-bound. Expect roughly 3-8 minutes of render time
   per minute of finished video on a standard runner, so 10-15 minute videos fit in one job
   but leave little headroom. Use 720p for the fastest turnaround.
