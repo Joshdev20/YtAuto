@@ -19,7 +19,15 @@ from .logging_utils import get_logger, stage
 from .planner import Planner
 from .render.scenes import SceneRenderer
 from .sandbox import Sandbox
-from .scene import CodeBlock, Plan, Scene, TerminalBlock, TerminalLine, _bullets_from_narration
+from .scene import (
+    CodeBlock,
+    Plan,
+    Scene,
+    TerminalBlock,
+    TerminalLine,
+    _bullets_from_narration,
+    strip_numeric_claims,
+)
 from .stock import StockLibrary
 from .theme import Theme
 from .tts import Narrator
@@ -138,6 +146,9 @@ class Pipeline:
     # --------------------------------------------------------------- demos
     def _prepare_demos(self, plan: Plan) -> None:
         for scene in plan.scenes:
+            if scene.kind == "stat" and scene.demo and scene.demo.commands:
+                self._verify_stats(scene)
+                continue
             if scene.kind not in ("terminal", "api"):
                 continue
             run = self.sandbox.run(scene.demo)
@@ -167,6 +178,31 @@ class Pipeline:
                     log.info("scene %d: captured real HTTP %s", scene.id, run.http.response_status)
                 else:
                     self._downgrade_api(scene, run.error or "http demo failed")
+
+    def _verify_stats(self, scene: Scene) -> None:
+        """Keep only figures that the demo actually printed."""
+        run = self.sandbox.run(scene.demo)
+        printed = ""
+        if run.last is not None:
+            printed = f"{run.last.stdout}\n{run.last.stderr}".lower()
+        verified = [stat for stat in scene.stats if stat.value.strip() and stat.value.strip().lower() in printed]
+        if verified:
+            scene.stats = verified
+            log.info("scene %d: %d of %d figures reproduced by the demo",
+                     scene.id, len(verified), len(scene.stats))
+            return
+        self._downgrade_stat(scene, run.error or "demo did not print the figure")
+
+    def _downgrade_stat(self, scene: Scene, reason: str) -> None:
+        log.warning("scene %d: unverified measurement (%s); showing bullets instead", scene.id, reason)
+        self.warnings.append(f"scene {scene.id}: unverified measurement ({reason})")
+        scene.kind = "bullets"
+        scene.stats = []
+        scene.narration = strip_numeric_claims(scene.narration) or (
+            "The run did not print the expected figure, so no measurement is claimed here."
+        )
+        if len(scene.bullets) < 2:
+            scene.bullets = _bullets_from_narration(scene)
 
     def _downgrade_terminal(self, scene: Scene, reason: str) -> None:
         log.warning("scene %d: terminal demo failed (%s); showing code instead", scene.id, reason)

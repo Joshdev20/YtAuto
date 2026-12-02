@@ -113,3 +113,45 @@ def test_demo_matching_prefers_specific_keywords():
     assert [demo.key for demo in find_demos("How Python decorators work")] == ["decorators"]
     assert "queue" in [demo.key for demo in find_demos("Kafka queues and backpressure")]
     assert find_demos("Docker containers") == []
+
+
+def test_stat_figure_must_appear_in_the_captured_output(tmp_path):
+    """A review number survives only when the demo printed that exact figure."""
+    from types import SimpleNamespace
+
+    from ytauto.pipeline import Pipeline
+    from ytauto.scene import DemoFile, DemoSpec, Scene, StatItem
+
+    sandbox = Sandbox(tmp_path / "work")
+    pipeline = SimpleNamespace(sandbox=sandbox, warnings=[], _verify_stats=None, _downgrade_stat=None)
+    pipeline._verify_stats = Pipeline._verify_stats.__get__(pipeline)
+    pipeline._downgrade_stat = Pipeline._downgrade_stat.__get__(pipeline)
+
+    good = Scene(
+        kind="stat",
+        heading="Measured",
+        narration="The search took 0.04s across the workspace.",
+        stats=[StatItem(value="0.04s", label="search time")],
+        demo=DemoSpec(
+            files=[DemoFile(path="bench.py", content="print('search took 0.04s')")],
+            commands=["python3 bench.py"],
+        ),
+    )
+    bad = Scene(
+        kind="stat",
+        heading="Unmeasured",
+        narration="The search took 0.01s across the workspace. It skipped vendor folders.",
+        stats=[StatItem(value="0.01s", label="search time")],
+        demo=DemoSpec(
+            files=[DemoFile(path="bench.py", content="print('no timing here')")],
+            commands=["python3 bench.py"],
+        ),
+    )
+
+    pipeline._verify_stats(good)
+    pipeline._verify_stats(bad)
+
+    assert good.kind == "stat" and good.stats[0].value == "0.04s"
+    assert bad.kind == "bullets"
+    assert bad.stats == []
+    assert "0.01s" not in bad.narration

@@ -273,8 +273,24 @@ def _bullets_from_narration(scene: Scene) -> list[str]:
     return [b for b in bullets if b][:4]
 
 
+# A figure only counts as a claim when it carries a unit or a comparison.
+NUMERIC_CLAIM = re.compile(
+    r"\d[\d.,]*\s*(?:%|percent|times|x\b|ms\b|s\b|sec\b|seconds?\b|minutes?\b|"
+    r"kb\b|mb\b|gb\b|tb\b|tokens?\b|cores?\b|threads?\b|million\b|billion\b|"
+    r"thousand\b|users?\b|requests?\b)",
+    re.IGNORECASE,
+)
+
+
+def strip_numeric_claims(text: str) -> str:
+    """Drop sentences that assert an unverified figure, keep the rest."""
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+    kept = [s for s in sentences if not NUMERIC_CLAIM.search(s)]
+    return " ".join(kept)
+
+
 def normalise_plan(plan: Plan, *, fmt: str, target_seconds: int, use_stock: bool,
-                   max_stock: int = 2) -> Plan:
+                   max_stock: int = 2, strict_numbers: bool = False) -> Plan:
     """Validate every scene and downgrade anything that would be dishonest."""
     plan.format = fmt  # type: ignore[assignment]
     plan.target_seconds = target_seconds
@@ -324,6 +340,18 @@ def normalise_plan(plan: Plan, *, fmt: str, target_seconds: int, use_stock: bool
         if scene.kind == "stat" and len(scene.stats) < 1:
             notes.append(f"scene {scene.id}: stat without values -> bullets")
             scene.kind = "bullets"
+
+        if strict_numbers and scene.kind == "stat" and not (scene.demo and scene.demo.commands):
+            notes.append(
+                f"scene {scene.id}: measurement without an executable demo -> bullets, "
+                "figures removed"
+            )
+            scene.kind = "bullets"
+            scene.stats = []
+            scene.narration = strip_numeric_claims(scene.narration)
+            if not scene.narration:
+                notes.append(f"dropped scene {scene.id}: only unverified figures")
+                continue
 
         if scene.kind == "stock":
             if stock_used >= max_stock:

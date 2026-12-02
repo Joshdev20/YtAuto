@@ -62,6 +62,7 @@ def build_fallback_plan(spec: VideoSpec) -> Plan:
         plan, fmt=spec.fmt, target_seconds=spec.target_seconds,
         use_stock=spec.use_stock_footage,
         max_stock=category_for(spec.category).max_stock,
+        strict_numbers=category_for(spec.category).strict_numbers,
     )
     estimated = normalised.total_words / 2.6
     if estimated < spec.target_seconds * 0.65:

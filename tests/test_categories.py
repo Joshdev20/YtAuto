@@ -6,7 +6,15 @@ from ytauto.categories import CATEGORIES, CATEGORY_KEYS, category_for
 from ytauto.config import VideoSpec, spec_from_env
 from ytauto.fallback_planner import build_fallback_plan
 from ytauto.planner import Planner, _scene_spec_text, system_prompt
-from ytauto.scene import Plan, Scene, StockSpec, normalise_plan
+from ytauto.scene import (
+    DemoFile,
+    DemoSpec,
+    Plan,
+    Scene,
+    StatItem,
+    StockSpec,
+    normalise_plan,
+)
 
 
 def test_every_category_has_a_complete_brief():
@@ -116,3 +124,68 @@ def test_non_demo_categories_do_not_claim_code(category):
     )
     assert plan.scenes[0].kind == "title"
     assert all(scene.narration for scene in plan.scenes)
+
+
+def test_strict_number_categories_are_marked():
+    strict = {key for key, cat in CATEGORIES.items() if cat.strict_numbers}
+    assert strict == {"review", "research", "news"}
+
+
+def test_strip_numeric_claims_keeps_the_rest():
+    from ytauto.scene import strip_numeric_claims
+
+    text = (
+        "Ripgrep is fast. It searched five hundred megabytes in 0.04 seconds. "
+        "It ignores files listed in .gitignore."
+    )
+    cleaned = strip_numeric_claims(text)
+    assert "0.04 seconds" not in cleaned
+    assert "Ripgrep is fast." in cleaned
+    assert "ignores files" in cleaned
+
+
+def _stat_scene(narration: str, demo=None) -> Scene:
+    return Scene(
+        kind="stat",
+        heading="Measured speed",
+        narration=narration,
+        stats=[StatItem(value="0.04s", label="search time")],
+        demo=demo,
+    )
+
+
+def test_strict_numbers_drop_unverifiable_measurements():
+    plan = Plan(
+        title="T",
+        scenes=[_stat_scene("Searching took 0.04 seconds on my machine. It skips ignored files.")],
+    )
+    result = normalise_plan(plan, fmt="long", target_seconds=60, use_stock=True, strict_numbers=True)
+    scene = result.scenes[0]
+    assert scene.kind == "bullets"
+    assert scene.stats == []
+    assert "0.04" not in scene.narration
+    assert "skips ignored files" in scene.narration
+    assert any("figures removed" in note for note in result.notes)
+
+
+def test_strict_numbers_drop_a_scene_made_only_of_figures():
+    plan = Plan(title="T", scenes=[_stat_scene("Searching took 0.04 seconds."), Scene(kind="outro", narration="Done.")])
+    result = normalise_plan(plan, fmt="long", target_seconds=60, use_stock=True, strict_numbers=True)
+    kinds = [scene.kind for scene in result.scenes]
+    assert "stat" not in kinds
+    assert all(kind == "outro" for kind in kinds)
+    assert any("only unverified figures" in note for note in result.notes)
+
+
+def test_strict_numbers_keep_stats_backed_by_a_demo():
+    demo = DemoSpec(files=[DemoFile(path="bench.py", content="print('0.04s')")], commands=["python3 bench.py"])
+    plan = Plan(title="T", scenes=[_stat_scene("It searched the tree in 0.04 seconds.", demo=demo)])
+    result = normalise_plan(plan, fmt="long", target_seconds=60, use_stock=True, strict_numbers=True)
+    assert result.scenes[0].kind == "stat"
+    assert result.scenes[0].stats[0].value == "0.04s"
+
+
+def test_explainer_keeps_its_stat_scenes():
+    plan = Plan(title="T", scenes=[_stat_scene("A GPU has 2.5 times the bandwidth of its host.")])
+    result = normalise_plan(plan, fmt="long", target_seconds=60, use_stock=True, strict_numbers=False)
+    assert result.scenes[0].kind == "stat"

@@ -23,8 +23,20 @@ class Category:
     max_stock: int
     fallback_steps: tuple[tuple[str, str], ...] = field(default=())
 
+    @property
+    def strict_numbers(self) -> bool:
+        """True when a figure must be reproduced by a demo to survive."""
+        return self.key in {"review", "research", "news"}
+
     def prompt_block(self, fmt: str) -> str:
         shape = "vertical 9:16" if fmt == "shorts" else "horizontal 16:9"
+        numbers = (
+            "\nFigures: stat scenes are cut unless a demo you supply prints the exact "
+            "figure. Attach a demo to every stat scene or describe the result without "
+            "numbers."
+            if self.strict_numbers
+            else ""
+        )
         return f"""CATEGORY: {self.label}
 {self.brief}
 
@@ -33,7 +45,7 @@ Visuals for this category ({shape}): {self.visual_mix}
 {self.must_include}
 Stock footage: at most {self.max_stock} scene(s). Stock is stock footage, never \
 presented as original or AI-generated, and never used to pad a scene that should \
-show the real thing."""
+show the real thing.{numbers}"""
 
 
 CATEGORIES: dict[str, Category] = {

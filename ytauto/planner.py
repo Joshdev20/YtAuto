@@ -100,7 +100,7 @@ Kind rules:
 - browser: 3-6 blocks, plausible UI text for a developer tool.
 - stock: {stock_rule}
 - bullets: 3-4 concrete items, not generic filler.
-- stat: only with numbers you can justify; put the reasoning in "note" or skip it."""
+- stat: only with numbers you can justify. Attach a "demo" whose program prints the exact figure; the renderer deletes any figure it cannot find in the captured output. Put the reasoning in "note" or skip the scene."""
 
 
 OUTLINE_PROMPT = """Create the outline for a {minutes:.0f}-minute video about:
@@ -249,6 +249,7 @@ class Planner:
         return normalise_plan(
             plan, fmt=self.fmt, target_seconds=self.spec.target_seconds,
             use_stock=self.spec.use_stock_footage, max_stock=self.category.max_stock,
+            strict_numbers=self.category.strict_numbers,
         )
 
     def _plan_long(self) -> Plan:
@@ -321,6 +322,7 @@ class Planner:
         return normalise_plan(
             plan, fmt=self.fmt, target_seconds=self.spec.target_seconds,
             use_stock=self.spec.use_stock_footage, max_stock=self.category.max_stock,
+            strict_numbers=self.category.strict_numbers,
         )
 
     # ----------------------------------------------------------------- script
@@ -363,6 +365,7 @@ class Planner:
         return normalise_plan(
             plan, fmt=self.fmt, target_seconds=self.spec.target_seconds,
             use_stock=self.spec.use_stock_footage, max_stock=self.category.max_stock,
+            strict_numbers=self.category.strict_numbers,
         )
 
     def _script_fallback_scene(self, beat: str, index: int) -> Scene:
