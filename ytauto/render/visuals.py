@@ -307,23 +307,56 @@ def render_stat(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Im
         col_w = width / max(1, len(stats))
         centers = [(x0 + col_w * (i + 0.5), y0 + (y1 - y0) * 0.5) for i in range(len(stats))]
 
+    column_w = width if vertical else width / max(1, len(stats))
+    inner_w = max(theme.px(80), column_w - theme.px(36 if vertical else 48))
+
     for i, stat in enumerate(stats):
         appear = _stagger(t, i, len(stats), spread=0.32)
         if appear <= 0:
             continue
         cx, cy = centers[i]
-        value_font = theme.bold(124 if theme.vertical else 116)
-        value = shorten(_count_up(stat.value, appear), 9)
-        scale = 0.9 + 0.1 * mot.out_back(appear)
-        text_center(draw, (cx, cy - theme.px(28) - int((1 - scale) * 20)), value, value_font,
-                    theme.palette.accent, int(255 * clamp01(appear * 1.8)))
+        value = _count_up(stat.value, appear)
+        size = 124 if theme.vertical else 116
+        value_font = theme.bold(size)
+        while size > 44 and draw.textlength(value, font=value_font) > inner_w:
+            size -= 6
+            value_font = theme.bold(size)
+        if draw.textlength(value, font=value_font) > inner_w:
+            value = fit_text(draw, value, value_font, inner_w)
+
         label_font = theme.semibold(30 if theme.vertical else 32)
-        text_center(draw, (cx, cy + theme.px(58)), shorten(stat.label, 34), label_font,
-                    theme.palette.text_soft, int(255 * clamp01(appear * 1.6)))
+        while label_font.size > 20 and len(theme.wrap(stat.label, label_font, inner_w)) > 2:
+            label_font = theme.semibold(label_font.size - 2)
+        label_lines = theme.wrap(stat.label, label_font, inner_w)[:2]
+
+        note_lines: list[str] = []
+        note_font = theme.sans(22 if theme.vertical else 24)
         if stat.note:
-            note_font = theme.sans(22 if theme.vertical else 24)
-            text_center(draw, (cx, cy + theme.px(96)), shorten(stat.note, 46), note_font,
+            while note_font.size > 14 and len(theme.wrap(stat.note, note_font, inner_w)) > 2:
+                note_font = theme.sans(note_font.size - 1)
+            note_lines = theme.wrap(stat.note, note_font, inner_w)[:2]
+
+        value_h = int(value_font.size * 1.0)
+        label_h = int(label_font.size * 1.28)
+        note_h = int(note_font.size * 1.32)
+        block = value_h + theme.px(16) + label_h * len(label_lines)
+        if note_lines:
+            block += theme.px(8) + note_h * len(note_lines)
+        top = max(y0, cy - block / 2)
+
+        scale = 0.9 + 0.1 * mot.out_back(appear)
+        text_center(draw, (cx, top + value_h / 2 - int((1 - scale) * 20)), value, value_font,
+                    theme.palette.accent, int(255 * clamp01(appear * 1.8)))
+        row = top + value_h + theme.px(16)
+        for line in label_lines:
+            text_center(draw, (cx, row + label_h / 2), line, label_font,
+                        theme.palette.text_soft, int(255 * clamp01(appear * 1.6)))
+            row += label_h
+        row += theme.px(8)
+        for line in note_lines:
+            text_center(draw, (cx, row + note_h / 2), line, note_font,
                         theme.palette.muted, int(220 * clamp01(appear * 1.4)))
+            row += note_h
 
     canvas.alpha_composite(layer)
     return canvas
