@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import pytest
 import soundfile as sf
 
 from ytauto.audio import SR, build_narration_track
@@ -29,3 +30,14 @@ def test_narration_keeps_its_duration_when_resampled(tmp_path: Path) -> None:
     start = indices[0] / rate
     assert 3.6 < spoken < 4.2, f"narration compressed to {spoken:.2f}s of 4.00s"
     assert 0.4 < start < 0.7
+
+
+@pytest.mark.parametrize("seconds", [8.38, 8.39, 45.0, 45.1, 106.2])
+def test_music_generation_handles_rounding(seconds: float) -> None:
+    """Note buffers round to whole samples, so a pad must never be one short."""
+    from ytauto.audio import generate_music
+
+    music = generate_music(seconds)
+    assert music.ndim == 2 and music.shape[1] == 2, music.shape
+    assert music.shape[0] >= int(seconds * SR)
+    assert np.isfinite(music).all()

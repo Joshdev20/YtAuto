@@ -40,6 +40,20 @@ def _note(freq: float, duration: float, sr: int = SR, detune: float = 0.0) -> np
     return (wave * _adsr(n, 0.08, 0.5)).astype(np.float32)
 
 
+def _fit(signal: np.ndarray, length: int) -> np.ndarray:
+    """Trim or pad to exactly `length` samples.
+
+    `_note` rounds its own length, so a caller sizing a buffer from a float
+    duration can end up one sample short; adding a shorter array into a longer
+    buffer would raise instead of leaving a tiny gap.
+    """
+    if signal.shape[0] == length:
+        return signal
+    if signal.shape[0] > length:
+        return signal[:length]
+    return np.pad(signal, (0, length - signal.shape[0]))
+
+
 def _lowpass(signal: np.ndarray, window: int = 48) -> np.ndarray:
     kernel = np.hanning(window).astype(np.float32)
     kernel /= kernel.sum()
@@ -71,8 +85,7 @@ def generate_music(duration: float, seed: int = 7) -> np.ndarray:
         length = min(int((bar + 2.0) * SR), total - start)
         pad = np.zeros(length, dtype=np.float32)
         for freq in chord:
-            note = _note(freq, length / SR)
-            pad += note[:length]
+            pad += _fit(_note(freq, length / SR), length)
         pad /= len(chord)
         pad = _lowpass(pad, 64) * 0.5
         env = np.ones(length, dtype=np.float32)
@@ -93,7 +106,7 @@ def generate_music(duration: float, seed: int = 7) -> np.ndarray:
             note_len = int(0.6 * SR)
             if note_start + note_len >= total:
                 break
-            tone = _note(freq, 0.6) * 0.13
+            tone = _fit(_note(freq, 0.6) * 0.13, note_len)
             pan = 0.5 + 0.5 * math.sin(note_index)
             left[note_start : note_start + note_len] += tone * (1 - pan)
             right[note_start : note_start + note_len] += tone * pan

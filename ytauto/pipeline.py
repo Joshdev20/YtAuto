@@ -315,7 +315,10 @@ class Pipeline:
         )
         music = None
         if self.spec.background_music:
-            music = write_music(total, audio_dir / "music.wav", seed=self.spec.seed)
+            try:
+                music = write_music(total, audio_dir / "music.wav", seed=self.spec.seed)
+            except Exception as exc:  # noqa: BLE001 - music is decorative
+                log.warning("music generation failed, rendering without it: %s", exc)
         return mix(track, music, audio_dir / "final-mix.wav")
 
     # ------------------------------------------------------------- artifacts
