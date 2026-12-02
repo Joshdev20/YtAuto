@@ -26,7 +26,7 @@ from .tts import Narrator
 
 log = get_logger("ytauto.pipeline")
 
-ANIM_FPS = 12
+ANIM_FPS = 30
 CROSSFADE = 0.45
 TAIL_PADDING = 0.3
 

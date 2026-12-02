@@ -69,6 +69,13 @@ def _scene_spec_text(fmt: str) -> str:
   "stock": {{"query": "specific footage search terms"}}
 }}
 
+How each scene is drawn:
+- Every scene animates in: headings pop in word by word, panels slide up, numbers \
+count up. Write narration that matches that reveal, not a static description.
+- The visual has to be specific to this sentence. "Authentic delivery" guidance: \
+replace "a diagram of the system" with "a three box diagram: client, gateway, queue".
+- Never describe footage that the renderer cannot show. Only use the kinds below.
+
 Kind rules:
 - code: complete, syntactically correct snippet. Max {max_lines} lines, max {max_chars} characters per line. Use "highlight_lines" to point at the key line.
 - terminal: MUST include "demo" with files + commands. Do NOT write terminal output.
@@ -99,8 +106,14 @@ Requirements:
 
 
 def _section_prompt(section: dict[str, str], index: int, count: int, budget: int,
-                    fmt: str, topic: str) -> str:
+                    fmt: str, topic: str, words: int = 0) -> str:
     shape = "vertical 9:16" if fmt == "shorts" else "horizontal 16:9"
+    length_line = (
+        f"- The whole section carries about {words} spoken words "
+        f"({words / 2.5:.0f} seconds). Split that across the {budget} scenes."
+        if words
+        else ""
+    )
     return f"""Write {budget} scenes for section {index + 1}/{count} of a {shape} developer \
 explainer video about: {topic}
 
@@ -111,9 +124,14 @@ Return JSON: {{"scenes": [ ...scene objects... ]}}
 
 Requirements:
 - {budget} scenes, each 15-45 words of narration (about 7-12 seconds).
+{length_line}
 - At least one scene must be code, terminal, diagram, api or browser. Prefer \
 terminal/api with a runnable demo when the section explains behaviour.
-- The narration of each scene must describe precisely what that scene shows.
+- The narration of each scene must describe precisely what that scene shows: name \
+the function, the variable, the arrow or the panel the viewer is looking at, in the \
+order the eye hits them. Describe the visual, then say what it means.
+- Vary the visual kind from scene to scene. Two code scenes in a row must show \
+different files or different parts of the file.
 - Do not repeat the previous section's material. No intro/outro phrasing inside \
 the section.
 {_scene_spec_text(fmt)}"""
@@ -219,6 +237,7 @@ class Planner:
 
         target_scenes = max(6, round(self.spec.target_seconds / 9.0))
         per_section = max(2, round(target_scenes / len(sections)))
+        words_per_section = max(60, int(self.spec.target_seconds * 2.5 / len(sections)))
         scenes: list[Scene] = []
         for index, section in enumerate(sections):
             budget = per_section
@@ -226,7 +245,8 @@ class Planner:
                 budget += 1  # room for the title scene
             try:
                 prompt = _section_prompt(
-                    section, index, len(sections), budget, self.fmt, self.spec.topic
+                    section, index, len(sections), budget, self.fmt, self.spec.topic,
+                    words=words_per_section,
                 )
                 data = extract_json(
                     self.client.complete(SYSTEM_PROMPT, prompt, max_tokens=4200, temperature=0.65)

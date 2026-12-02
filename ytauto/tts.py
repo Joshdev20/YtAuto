@@ -13,6 +13,8 @@ import subprocess
 import wave
 from pathlib import Path
 
+import numpy as np
+
 from .logging_utils import get_logger
 
 log = get_logger("ytauto.tts")
@@ -111,6 +113,22 @@ def wav_duration(path: Path) -> float:
     return frames / float(rate or 1)
 
 
+SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
+PAUSE_SENTENCE = 0.26
+TRIM_THRESHOLD = 0.008
+LEAD_IN = 0.05
+
+
+def _trim(data: "np.ndarray", rate: int, pad: float = 0.03) -> "np.ndarray":
+    loud = np.abs(data) > TRIM_THRESHOLD
+    if not loud.any():
+        return data
+    indices = np.flatnonzero(loud)
+    start = max(0, indices[0] - int(pad * rate))
+    end = min(len(data), indices[-1] + int(pad * rate))
+    return data[start:end]
+
+
 class Narrator:
     """Synthesises narration WAV files, preferring Kokoro and degrading to espeak."""
 
@@ -144,11 +162,20 @@ class Narrator:
         return self._kokoro
 
     def synth(self, text: str, out_path: Path) -> float:
+        """Speak a paragraph sentence by sentence with real pauses between them.
+
+        Kokoro concatenates every clause in one breath, which reads as rushed.
+        Short per-sentence clips joined with a pause give the narration a rhythm
+        that sounds like a person reading, not a machine draining a buffer.
+        """
         spoken = normalise_for_speech(text)
         if not spoken:
             spoken = "."
+        sentences = [part.strip() for part in SENTENCE_SPLIT.split(spoken) if part.strip()]
+        if not sentences:
+            sentences = [spoken]
         key = hashlib.sha256(
-            f"{self.voice}|{self.speed}|{spoken}".encode("utf-8")
+            f"v2|{self.voice}|{self.speed}|{spoken}".encode("utf-8")
         ).hexdigest()[:24]
         cached = self.cache_dir / f"{key}.wav"
         if cached.exists() and cached.stat().st_size > 1000:
@@ -159,21 +186,15 @@ class Narrator:
             return wav_duration(out_path)
 
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        kokoro = self._load_kokoro()
-        if kokoro is not None:
+        if self._load_kokoro() is not None:
             try:
-                import soundfile as sf
-
-                samples, rate = kokoro.create(
-                    spoken, voice=self.voice, speed=self.speed, lang="en-us"
-                )
-                sf.write(str(out_path), samples, rate, subtype="PCM_16")
+                self._speak_kokoro(sentences, out_path)
             except Exception as exc:  # noqa: BLE001
                 log.error("Kokoro synthesis failed (%s); using espeak-ng", exc)
                 self._kokoro_failed = True
                 self.engine = "espeak-ng"
-                kokoro = None
-        if kokoro is None:
+                self._espeak(spoken, out_path)
+        else:
             self._espeak(spoken, out_path)
 
         if not out_path.exists() or out_path.stat().st_size < 1000:
@@ -184,6 +205,46 @@ class Narrator:
             except OSError:
                 pass
         return wav_duration(out_path)
+
+    def _sentence_audio(self, sentence: str) -> "np.ndarray":
+        """One cached Kokoro take for a sentence, trimmed of dead air."""
+        import soundfile as sf
+
+        key = hashlib.sha256(
+            f"s|{self.voice}|{self.speed}|{sentence}".encode("utf-8")
+        ).hexdigest()[:24]
+        cached = self.cache_dir / f"{key}.wav"
+        if cached.exists() and cached.stat().st_size > 500:
+            data, rate = sf.read(str(cached), dtype="float32")
+            return data if data.ndim == 1 else data.mean(axis=1)
+        samples, rate = self._kokoro.create(
+            sentence, voice=self.voice, speed=self.speed, lang="en-us"
+        )
+        data = np.asarray(samples, dtype="float32")
+        if data.ndim > 1:
+            data = data.mean(axis=1)
+        data = _trim(data, rate)
+        sf.write(str(cached), data, rate, subtype="PCM_16")
+        return data
+
+    def _speak_kokoro(self, sentences: list[str], out_path: Path) -> None:
+        import soundfile as sf
+
+        pieces: list["np.ndarray"] = []
+        rate = 24000
+        for index, sentence in enumerate(sentences):
+            data = self._sentence_audio(sentence)
+            if index == 0:
+                pieces.append(np.zeros(int(LEAD_IN * rate), dtype="float32"))
+            pieces.append(data)
+            if index < len(sentences) - 1:
+                gap = PAUSE_SENTENCE + 0.06 * min(3, len(sentence) // 90)
+                pieces.append(np.zeros(int(gap * rate), dtype="float32"))
+        audio = np.concatenate(pieces)
+        peak = float(np.max(np.abs(audio))) or 1.0
+        if peak > 0.98:
+            audio = audio * (0.98 / peak)
+        sf.write(str(out_path), audio, rate, subtype="PCM_16")
 
     def _espeak(self, text: str, out_path: Path) -> None:
         cmd = [

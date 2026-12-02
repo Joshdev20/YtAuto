@@ -6,7 +6,8 @@ Open the step log and read the last 20 lines. The most common causes:
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| `GitHub Models returned text/plain: 'OK'` | The account has no GitHub Models access | Expected. Add `GROQ_API_KEY` (free) for LLM plans, or let the offline planner build the video. |
+| `LLM ... returned text/plain: 'OK'` | A retired or proxy endpoint answered instead of the model | Confirm the base URL in `ytauto/llm.py`. Add `GEMINI_API_KEY` or `GROQ_API_KEY` (free) for LLM plans. |
+| Long video comes back under a minute | No LLM key, so the offline planner wrote a short script | Add `GEMINI_API_KEY`, and leave `duration_seconds` blank so the format default applies. |
 | `no LLM provider configured` | No key at all | The offline planner still renders a real video from the demo library. |
 | `LLM ... HTTP 429` | Free-tier rate limit | Wait, or add a second provider secret. The client already retries and rotates. |
 | `missing required tools: ffmpeg` | The install step was skipped | Re-run the workflow. |

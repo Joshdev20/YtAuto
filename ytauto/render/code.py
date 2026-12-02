@@ -11,10 +11,27 @@ from PIL import Image, ImageDraw
 
 from ..highlight import highlight_lines, normalise_language
 from ..theme import Theme, clamp01, ease
+from . import motion as mot
 from .draw import new_layer, rgba, text
 from .frame import Frame
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07")
+
+# Text layout is deterministic for a given frame size and content but expensive
+# (glyph metrics per character), so it is computed once per scene, not per frame.
+_LAYOUT_CACHE: dict[tuple, tuple] = {}
+_LAYOUT_CACHE_LIMIT = 48
+
+
+def _cached(key: tuple, build):
+    found = _LAYOUT_CACHE.get(key)
+    if found is not None:
+        return found
+    if len(_LAYOUT_CACHE) >= _LAYOUT_CACHE_LIMIT:
+        _LAYOUT_CACHE.clear()
+    value = build()
+    _LAYOUT_CACHE[key] = value
+    return value
 
 
 def strip_ansi(text: str) -> str:
@@ -87,7 +104,10 @@ def render_code(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Im
     head_font = None
     head_h = 0
     if heading:
-        head_font, head_lines = theme.fit_heading(heading, content_w, max_lines=1, start=34, minimum=24)
+        head_font, head_lines = theme.fit_heading(
+            heading, content_w, max_lines=1,
+            start=44 if theme.vertical else 50, minimum=30,
+        )
         head_h = int(head_font.size * 1.55)
         content_h -= head_h
     bar_h = theme.px(44)
@@ -114,18 +134,25 @@ def render_code(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Im
         total = bar_h + pad_y * 2 + len(rows) * height + strip_h
         return font, gutter, width, rows, height, total
 
-    # Largest size that still fits the frame: vertical shorts get much bigger
-    # type than 16:9, and long lines wrap instead of forcing the text smaller.
-    size = 44 if theme.vertical else 26
-    mono, gutter_w, text_w, rows, line_h, needed = layout(size)
-    while size > 14 and needed > content_h:
-        size -= 2
-        mono, gutter_w, text_w, rows, line_h, needed = layout(size)
+    def build_layout():
+        # Largest size that still fits: vertical shorts get much bigger type than
+        # 16:9, and long lines wrap instead of forcing the text smaller.
+        size = 44 if theme.vertical else 34
+        mono_, gutter, text_w_, rows_, line_h_, needed_ = layout(size)
+        while size > 14 and needed_ > content_h:
+            size -= 2
+            mono_, gutter, text_w_, rows_, line_h_, needed_ = layout(size)
+        max_rows_ = max(1, (content_h - bar_h - pad_y * 2 - strip_h) // line_h_)
+        if len(rows_) > max_rows_:
+            rows_ = rows_[: max_rows_ - 1] + [(0, False, [("…", theme.palette.dim)], 0)]
+            needed_ = bar_h + pad_y * 2 + len(rows_) * line_h_ + strip_h
+        return mono_, gutter, text_w_, rows_, line_h_, needed_, size
 
-    max_rows = max(1, (content_h - bar_h - pad_y * 2 - strip_h) // line_h)
-    if len(rows) > max_rows:
-        rows = rows[: max_rows - 1] + [(0, False, [("…", theme.palette.dim)], 0)]
-        needed = bar_h + pad_y * 2 + len(rows) * line_h + strip_h
+    key = (
+        "code", theme.width, theme.height, content_w, content_h, strip_h,
+        code.language, code.filename or "", code.content,
+    )
+    mono, gutter_w, text_w, rows, line_h, needed, size = _cached(key, build_layout)
 
     total_h = cy1 - cy0
     box_h = min(total_h - head_h, needed)
@@ -232,10 +259,15 @@ def render_code(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Im
         draw.text((x0 + theme.px(20), y1 - strip_h + theme.px(12)), label, font=font,
                   fill=rgba(theme.palette.muted, 255))
 
-    canvas.alpha_composite(layer)
     if head_font is not None:
-        ImageDraw.Draw(canvas).text((cx0, group_top + theme.px(2)), head_lines[0], font=head_font,
-                                    fill=rgba(theme.palette.text, 255))
+        words = head_lines[0].split(" ")
+        mot.pop_line(layer, (cx0, group_top + theme.px(2)), head_lines[0], head_font,
+                     theme.palette.text, t, 0, len(words), spread=0.22, rise=16)
+
+    enter = clamp01(t / 0.34)
+    if enter < 0.999:
+        layer = mot.fade(layer, enter)
+    canvas.alpha_composite(layer, (0, int((1 - mot.out_cubic(enter)) * theme.px(26))))
     return canvas
 
 
@@ -252,7 +284,10 @@ def render_terminal(frame: Frame, t: float, clock: float, canvas: Image.Image) -
     head_font = None
     head_h = 0
     if heading:
-        head_font, head_lines = theme.fit_heading(heading, content_w, max_lines=1, start=34, minimum=24)
+        head_font, head_lines = theme.fit_heading(
+            heading, content_w, max_lines=1,
+            start=44 if theme.vertical else 50, minimum=30,
+        )
         head_h = int(head_font.size * 1.55)
         content_h -= head_h
     bar_h = theme.px(44)
@@ -272,15 +307,22 @@ def render_terminal(frame: Frame, t: float, clock: float, canvas: Image.Image) -
         height = bar_h + pad * 2 + step * (1 + len(rows)) + status_h + theme.px(12)
         return step, font, candidate, rows, height
 
-    target_h = int((total_h - head_h) * (0.55 if theme.vertical else 0.5))
-    font_size = 20 if theme.vertical else 18
-    mono = theme.mono(font_size)
-    line_h, wrapped, needed = int(font_size * 1.55), [], 0
-    for candidate in range(40 if theme.vertical else 26, 15, -2):
-        step, font, size_try, rows, height = _fit(candidate)
-        line_h, mono, font_size, wrapped, needed = step, font, size_try, rows, height
-        if height <= target_h:
-            break
+    target_h = int((total_h - head_h) * 0.62)
+
+    def build_fit():
+        chosen = (int(24 * 1.55), theme.mono(24), 24, [], 0)
+        for candidate in range(42 if theme.vertical else 34, 15, -2):
+            step, font, size_try, rows, height = _fit(candidate)
+            chosen = (step, font, size_try, rows, height)
+            if height <= target_h:
+                break
+        return chosen
+
+    fit_key = (
+        "term", theme.width, theme.height, content_w, content_h, status_h,
+        command, tuple((line.kind, line.text) for line in terminal.lines),
+    )
+    line_h, mono, font_size, wrapped, needed = _cached(fit_key, build_fit)
     floor = 0.18 if theme.vertical else 0.16
     box_h = min(total_h - head_h, max(needed, int((total_h - head_h) * floor)))
     group_top = cy0 + (total_h - head_h - box_h) // 2
@@ -300,7 +342,7 @@ def render_terminal(frame: Frame, t: float, clock: float, canvas: Image.Image) -
         r = theme.px(4.6)
         draw.ellipse([cx - r, y0 + bar_h / 2 - r, cx + r, y0 + bar_h / 2 + r], fill=rgba(color, 255))
     title = terminal.cwd or "bash"
-    title_font = theme.mono(14)
+    title_font = theme.mono(16)
     tw = draw.textlength(title, font=title_font)
     draw.text(((x0 + x1 - tw) / 2, y0 + bar_h / 2 - theme.px(8)), title, font=title_font,
               fill=rgba(theme.palette.muted, 255))
@@ -344,14 +386,19 @@ def render_terminal(frame: Frame, t: float, clock: float, canvas: Image.Image) -
 
     if terminal.exit_code is not None and t > 0.88:
         ok = terminal.exit_code == 0
-        font = theme.mono(13)
+        font = theme.mono(16 if theme.vertical else 18)
         color = theme.palette.accent3 if ok else theme.palette.error
         marker = "✓" if ok else "✗"
         draw.text((text_x, y + theme.px(6)), f"{marker} process exited with code {terminal.exit_code}",
                   font=font, fill=rgba(color, 215))
 
-    canvas.alpha_composite(layer)
     if head_font is not None:
-        ImageDraw.Draw(canvas).text((cx0, group_top + theme.px(2)), head_lines[0], font=head_font,
-                                    fill=rgba(theme.palette.text, 255))
+        words = head_lines[0].split(" ")
+        mot.pop_line(layer, (cx0, group_top + theme.px(2)), head_lines[0], head_font,
+                     theme.palette.text, t, 0, len(words), spread=0.22, rise=16)
+
+    enter = clamp01(t / 0.34)
+    if enter < 0.999:
+        layer = mot.fade(layer, enter)
+    canvas.alpha_composite(layer, (0, int((1 - mot.out_cubic(enter)) * theme.px(26))))
     return canvas

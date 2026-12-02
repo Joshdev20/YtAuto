@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw
 from ..config import VideoSpec
 from ..scene import Scene
 from ..theme import Theme, clamp01
+from . import motion
 
 
 @dataclass
@@ -50,16 +51,19 @@ class Frame:
         x0, y0, x1, y1 = self.content
         return max(1, x1 - x0), max(1, y1 - y0)
 
-    def canvas(self, progress: float, transparent: bool = False) -> Image.Image:
+    def canvas(self, progress: float, t: float = 0.0, transparent: bool = False) -> Image.Image:
         theme = self.theme
         if transparent:
             img = Image.new("RGBA", (self.w, self.h), (0, 0, 0, 0))
         else:
-            img = theme.background(self.index % 2).convert("RGBA")
+            plate = motion.camera(theme.background(self.index % 2), t, self.index)
+            img = plate.convert("RGBA")
         draw = ImageDraw.Draw(img)
+        if not transparent:
+            motion.sparks(draw, (self.w, self.h), t, self.index)
 
         if self.scene.kind not in ("title", "outro"):
-            kicker_font = theme.mono(14)
+            kicker_font = theme.mono(16 if not theme.vertical else 14)
             y = self.margin
             draw.ellipse(
                 [
@@ -114,12 +118,12 @@ class Frame:
     def _draw_caption(self, img: Image.Image) -> None:
         theme = self.theme
         text = self.scene.caption or ""
-        font = theme.semibold(23)
+        font = theme.semibold(27 if not theme.vertical else 24)
         max_width = self.w - 2 * self.margin - theme.px(40)
         lines = theme.wrap(text, font, max_width)[:2]
         if not lines:
             return
-        line_h = theme.px(31)
+        line_h = theme.px(35 if not theme.vertical else 32)
         box_h = line_h * len(lines) + theme.px(22)
         x0 = self.margin
         y1 = self.h - theme.px(28)

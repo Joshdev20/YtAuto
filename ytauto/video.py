@@ -109,6 +109,9 @@ def _concat_copy(files: list[Path], out: Path, work: Path) -> Path:
     return out
 
 
+TRANSITIONS = ("fade", "smoothleft", "smoothup", "fade", "slideleft", "circleopen")
+
+
 def _xfade_group(files: list[Path], durations: list[float], out: Path, overlap: float,
                  fps: int, crf: int) -> tuple[Path, float]:
     inputs: list[str] = []
@@ -120,8 +123,9 @@ def _xfade_group(files: list[Path], durations: list[float], out: Path, overlap: 
     for index in range(1, len(files)):
         offset += durations[index - 1] - overlap
         label = f"[v{index}]"
+        transition = TRANSITIONS[index % len(TRANSITIONS)]
         filters.append(
-            f"{previous}[{index}:v]xfade=transition=fade:duration={overlap:.3f}:"
+            f"{previous}[{index}:v]xfade=transition={transition}:duration={overlap:.3f}:"
             f"offset={max(0.0, offset):.3f}{label}"
         )
         previous = label

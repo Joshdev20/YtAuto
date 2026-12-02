@@ -36,7 +36,7 @@ class SceneRenderer:
         t = max(0.0, min(1.0, t))
         clock = clock if clock is not None else t * (self.scene.duration or 1.0)
         progress = (self.index + t) / max(1, self.total)
-        canvas = self.frame.canvas(progress)
+        canvas = self.frame.canvas(progress, t)
         kind = self.scene.kind
         if kind == "title":
             img = visuals.render_title(self.frame, t, clock, canvas)

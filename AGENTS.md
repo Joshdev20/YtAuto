@@ -33,6 +33,17 @@ and `fallback_planner._demo_plan` turns each match into a code scene plus a term
 whose output is captured by the sandbox. Add a demo when you want the zero-key path to cover
 a new subject; run `pytest tests/test_runtime.py -k bundled_demo` after adding one.
 
+## Visual system
+
+- `ytauto/render/motion.py` holds every entrance/exit curve (`ease`, `pop_line`,
+  `word_reveal`, `camera`). Scene renderers animate in on `t < 0.35`; keep entrances short
+  so the frame is never empty for long.
+- `ytauto/render/visuals.py` has `_type_scale(theme)` (1.45x on 16:9, 1.0 on 9:16). Pass the
+  resulting `ts(size)` callable to any new block that needs 16:9-sized type.
+- Code and terminal layout is cached per scene in `ytauto/render/code.py` (`_cached`). Layout
+  costs glyph metrics per character, so never recompute it per frame.
+- Vertical diagrams stack (`tb`) once a row would hold more than two nodes.
+
 ## Gotchas
 
 - `Pipeline.run` sets `spec.output_dir = paths.out`; construct `RuntimePaths` first.

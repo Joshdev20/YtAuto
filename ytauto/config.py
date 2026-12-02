@@ -83,7 +83,7 @@ class VideoSpec:
     target_seconds: int = 480
     quality: str = "1080p"
     voice: str = "am_michael"
-    speech_speed: float = 1.05
+    speech_speed: float = 0.9
     background_music: bool = True
     use_stock_footage: bool = True
     retention_days: int = 14
@@ -167,7 +167,7 @@ def spec_from_env() -> VideoSpec:
         target_seconds=target,
         quality=_env("VIDEO_QUALITY", "1080p"),
         voice=_env("VIDEO_VOICE", "am_michael"),
-        speech_speed=_env_float("SPEECH_SPEED", 1.05),
+        speech_speed=_env_float("SPEECH_SPEED", 0.9),
         background_music=_env_bool("BACKGROUND_MUSIC", True),
         use_stock_footage=_env_bool("USE_STOCK_FOOTAGE", True),
         retention_days=_env_int("ARTIFACT_RETENTION_DAYS", 14),

@@ -120,6 +120,14 @@ def ensure_fonts(font_dir: Path) -> dict[str, Path]:
     return resolved
 
 
+def track_gap(font: ImageFont.FreeTypeFont, tracking: float) -> float:
+    """Extra pixels between tracked glyphs, relative to the font size.
+
+    ``px(1)`` is clamped to a 10px floor, so it cannot be used as a spacing unit.
+    """
+    return max(0.0, font.size * tracking)
+
+
 class Theme:
     """Font cache and canvas helpers for one output resolution."""
 
@@ -307,7 +315,7 @@ class Theme:
     def tracked(self, draw: ImageDraw.ImageDraw, xy: tuple[float, float], text: str,
                 font: ImageFont.FreeTypeFont, fill: str, tracking: float = 0.18) -> None:
         x, y = xy
-        gap = self.px(1) * tracking * 10
+        gap = track_gap(font, tracking)
         for char in text:
             draw.text((x, y), char, font=font, fill=fill)
             x += draw.textlength(char, font=font) + gap

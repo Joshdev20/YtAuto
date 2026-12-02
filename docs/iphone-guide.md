@@ -18,15 +18,15 @@ Only do this once. Open the repo, then:
 
 | Name | Value | Needed? |
 | --- | --- | --- |
-| `GROQ_API_KEY` | free key from console.groq.com | Recommended. Full-length scripts, better pacing |
+| `GEMINI_API_KEY` | free key from aistudio.google.com | Recommended. Writes full-length scripts |
+| `GROQ_API_KEY` | free key from console.groq.com | Optional second planner |
 | `PIXABAY_API_KEY` | your free key from pixabay.com/api/docs | Optional, enables stock footage |
-| `GEMINI_API_KEY` | free key from aistudio.google.com | Optional second planner |
 
-The run works with no secrets at all. The workflow tries GitHub Models with its own token
-first; when your account has no Models access that answers with a plain `OK` and the run
-moves on to the built-in planner, which writes real code and terminal scenes from eight
-runnable demos. Add `GROQ_API_KEY` when you want the planner to write full 5-15 minute
-scripts instead of a shorter structural one.
+The run works with no secrets at all. GitHub Models was retired in July 2026, so the workflow
+no longer uses it: it tries the free planners above, then a shared keyless endpoint, then the
+built-in planner. The built-in planner writes real code and terminal scenes from eight
+runnable demos, but its narration is short - a five-minute request can come back as a
+one-minute video. Add `GEMINI_API_KEY` (free, no card) for 5-15 minute long-form scripts.
 
 In the GitHub app: repo -> **Settings** (gear) -> **Secrets and variables** -> **Actions** ->
 **New repository secret**.
@@ -44,9 +44,11 @@ ahead and enable them**.
 2. Fill the form:
    - **topic**: for example `How Docker containers actually work`
    - **format**: `shorts` or `long`
-   - **duration_seconds**: `45` for a short, `480` for eight minutes
+   - **duration_seconds**: leave it empty. Shorts default to 45 seconds, long-form to
+     480 seconds (eight minutes). Type a number only when you want something else.
    - **quality**: `1080p`
    - **voice**: `am_michael` is a clear American male voice
+   - **speed**: `0.9` is a calm documentary pace. Use `1.0` for a faster read.
    - **music**, **stock**: leave on unless you want them off
 3. Tap **Run workflow**. The page reloads and a new run appears with a yellow dot.
 4. Wait. A short takes about 4-8 minutes. A long video takes 10-40 minutes depending on

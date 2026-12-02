@@ -9,7 +9,8 @@ from typing import Sequence
 from PIL import Image, ImageDraw
 
 from ..scene import DiagramEdge, DiagramNode, Scene
-from ..theme import Theme, clamp01, ease
+from ..render import motion as mot
+from ..theme import Theme, clamp01, ease, track_gap
 from .draw import (
     arrow_head,
     bezier,
@@ -27,6 +28,15 @@ from .draw import (
 from .frame import Frame
 
 
+def _type_scale(theme: Theme) -> float:
+    """Extra type size for 16:9 frames.
+
+    The same pixel height is a much smaller share of a 1080-tall frame than of a
+    1920-tall one, so horizontal scenes need larger text to stay readable.
+    """
+    return 1.0 if theme.vertical else 1.45
+
+
 def _stagger(t: float, index: int, count: int, spread: float = 0.45) -> float:
     if count <= 1:
         return clamp01(t / 0.3)
@@ -42,24 +52,39 @@ def render_title(frame: Frame, t: float, clock: float, canvas: Image.Image) -> I
     img = canvas
     layer, draw = new_layer(img.size)
 
-    appear = ease(clamp01(t / 0.55))
     title = frame.plan_title or frame.scene.heading or "Technical Explainer"
     kicker = (frame.scene.heading or "TECHNICAL EXPLAINER").upper()
-    font_k = theme.mono(16)
-    theme.tracked(draw, (x0, y0 + theme.px(26)), shorten(kicker, 46), font_k, theme.palette.accent, 0.2)
+    kicker_font = theme.mono(16 if theme.vertical else 18)
+    advance = kicker_font.getlength("M") + track_gap(kicker_font, 0.2)
+    max_chars = max(12, int(width / max(1.0, advance)))
+    kick = mot.stagger(t, 0, 1, spread=0.0, length=0.3)
+    theme.tracked(
+        draw,
+        (x0 + (1 - mot.out_cubic(kick)) * theme.px(30), y0 + theme.px(26)),
+        shorten(kicker, max_chars),
+        kicker_font,
+        rgba(theme.palette.accent, int(255 * clamp01(kick * 1.7))),
+        0.2,
+    )
 
-    font, lines = theme.fit_heading(title, width, max_lines=4, start=88 if theme.vertical else 82, minimum=44)
+    font, lines = theme.fit_heading(
+        title, width, max_lines=4, start=92 if theme.vertical else 88, minimum=44
+    )
     line_h = int(font.size * 1.16)
     block_h = line_h * len(lines)
-    start_y = y0 + int((y1 - y0) * 0.36) - block_h // 2
-    for i, line in enumerate(lines):
-        alpha = int(255 * appear)
-        offset = int((1 - appear) * theme.px(24))
-        draw.text((x0, start_y + i * line_h + offset), line, font=font, fill=rgba(theme.palette.text, alpha))
+    centre = 0.46 if theme.vertical else 0.42
+    start_y = y0 + int((y1 - y0) * centre) - block_h // 2
+    word_total = sum(len(line.split(" ")) for line in lines)
+    first = 0
+    for index, line in enumerate(lines):
+        mot.pop_line(
+            layer, (x0, start_y + index * line_h), line, font, theme.palette.text,
+            t, first, word_total, spread=0.3, rise=24,
+        )
+        first += len(line.split(" "))
 
-    # Accent rule grows from the left.
     rule_y = start_y + block_h + theme.px(30)
-    rule_w = int(width * 0.28 * ease(clamp01(t / 0.8)))
+    rule_w = int(width * 0.30 * mot.out_quint(mot.clamp01((t - 0.16) / 0.65)))
     draw.rounded_rectangle(
         [x0, rule_y, x0 + max(2, rule_w), rule_y + theme.px(5)],
         radius=3,
@@ -68,14 +93,16 @@ def render_title(frame: Frame, t: float, clock: float, canvas: Image.Image) -> I
 
     subtitle = frame.scene.caption or frame.spec.topic
     if subtitle:
-        sub_font = theme.sans(30 if theme.vertical else 32)
+        appear = clamp01((t - 0.14) / 0.4)
+        sub_font = theme.sans(31 if theme.vertical else 34)
         sub_lines = theme.wrap(subtitle, sub_font, width * 0.86)[:2]
-        for i, line in enumerate(sub_lines):
+        for index, line in enumerate(sub_lines):
             draw.text(
-                (x0, rule_y + theme.px(28) + i * theme.px(42)),
+                (x0 + (1 - mot.out_cubic(appear)) * theme.px(22),
+                 rule_y + theme.px(26) + index * int(sub_font.size * 1.4)),
                 line,
                 font=sub_font,
-                fill=rgba(theme.palette.muted, int(255 * clamp01((t - 0.25) / 0.4))),
+                fill=rgba(theme.palette.muted, int(255 * appear)),
             )
 
     img.alpha_composite(layer)
@@ -88,46 +115,44 @@ def render_section(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
     x0, y0, x1, y1 = frame.content
     width = x1 - x0
     layer, draw = new_layer(canvas.size)
-    appear = ease(clamp01(t / 0.5))
 
     number = f"{frame.index:02d}"
     num_font = theme.bold(210 if theme.vertical else 190)
-    num_w = draw.textlength(number, font=num_font)
+    num_appear = clamp01(t / 0.45)
     draw.text(
-        (x0 - theme.px(6), y0 + theme.px(10)),
+        (x0 - theme.px(6) + (1 - mot.out_cubic(num_appear)) * theme.px(40), y0 + theme.px(10)),
         number,
         font=num_font,
-        fill=rgba(theme.palette.accent, int(28 + 22 * appear)),
+        fill=rgba(theme.palette.accent, int(24 + 46 * num_appear)),
     )
 
     heading = frame.scene.heading or ""
-    font, lines = theme.fit_heading(heading, width * 0.92, max_lines=3, start=74, minimum=38)
+    font, lines = theme.fit_heading(heading, width * 0.92, max_lines=3, start=78, minimum=40)
     line_h = int(font.size * 1.18)
     top = y0 + int((y1 - y0) * 0.42) - (line_h * len(lines)) // 2
-    for i, line in enumerate(lines):
-        draw.text(
-            (x0, top + i * line_h + int((1 - appear) * theme.px(18))),
-            line,
-            font=font,
-            fill=rgba(theme.palette.text, int(255 * appear)),
-        )
+    word_total = sum(len(line.split(" ")) for line in lines)
+    first = 0
+    for index, line in enumerate(lines):
+        mot.pop_line(layer, (x0, top + index * line_h), line, font, theme.palette.text,
+                     t, first, word_total, spread=0.4, rise=26)
+        first += len(line.split(" "))
 
     summary = frame.scene.caption or (frame.scene.bullets[0] if frame.scene.bullets else "")
     if summary:
-        draw.rectangle(
-            [x0, top + line_h * len(lines) + theme.px(22), x0 + theme.px(54), top + line_h * len(lines) + theme.px(27)],
-            fill=rgba(theme.palette.accent, 255),
-        )
-        sub_font = theme.sans(30)
-        sub_lines = theme.wrap(summary, sub_font, width * 0.8)[:2]
-        for i, line in enumerate(sub_lines):
+        rule_y = top + line_h * len(lines) + theme.px(22)
+        rule_w = int(theme.px(56) * mot.out_quint(clamp01((t - 0.2) / 0.55)))
+        draw.rectangle([x0, rule_y, x0 + max(2, rule_w), rule_y + theme.px(5)],
+                       fill=rgba(theme.palette.accent, 255))
+        appear = clamp01((t - 0.24) / 0.4)
+        sub_font = theme.sans(31 if theme.vertical else 34)
+        sub_lines = theme.wrap(summary, sub_font, width * 0.82)[:2]
+        for index, line in enumerate(sub_lines):
             draw.text(
-                (x0, top + line_h * len(lines) + theme.px(46) + i * theme.px(42)),
+                (x0, rule_y + theme.px(24) + index * int(sub_font.size * 1.4)),
                 line,
                 font=sub_font,
-                fill=rgba(theme.palette.muted, int(255 * clamp01((t - 0.2) / 0.5))),
+                fill=rgba(theme.palette.muted, int(255 * appear)),
             )
-    layer.putalpha(layer.getchannel("A"))
     canvas.alpha_composite(layer)
     return canvas
 
@@ -141,23 +166,25 @@ def render_bullets(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
     layer, draw = new_layer(canvas.size)
 
     heading = frame.scene.heading or "Key points"
-    head_font, head_lines = theme.fit_heading(heading, width, max_lines=2, start=52, minimum=32)
+    head_font, head_lines = theme.fit_heading(heading, width, max_lines=2, start=58, minimum=34)
     head_line_h = int(head_font.size * 1.2)
-    for i, line in enumerate(head_lines):
-        draw.text((x0, y0 + i * head_line_h), line, font=head_font, fill=rgba(theme.palette.text, 255))
+    word_total = sum(len(line.split(" ")) for line in head_lines)
+    first = 0
+    for index, line in enumerate(head_lines):
+        mot.pop_line(layer, (x0, y0 + index * head_line_h), line, head_font,
+                     theme.palette.text, t, first, word_total, spread=0.3, rise=20)
+        first += len(line.split(" "))
     head_h = head_line_h * len(head_lines)
 
     bullets = frame.scene.bullets[:4]
-    top = y0 + head_h + theme.px(34)
+    top = y0 + head_h + theme.px(46 if not theme.vertical else 34)
     available = y1 - top
-    row_h = min(available / max(1, len(bullets)), theme.px(148))
-    total_h = row_h * len(bullets)
-    top = top + max(0, (available - total_h) / 2)
-    text_font = theme.sans(31 if theme.vertical else 33)
-    radius = theme.px(22)
+    row_h = min(available / max(1, len(bullets)), theme.px(160 if not theme.vertical else 150))
+    text_font = theme.sans(33 if theme.vertical else 38)
+    radius = theme.px(24 if theme.vertical else 22)
     circle_x = x0 + radius
 
-    rail_progress = ease(clamp01(t / 0.55))
+    rail_progress = ease(clamp01((t - 0.1) / 0.5))
     if len(bullets) > 1:
         rail_top = top + row_h / 2
         rail_bottom = top + row_h * (len(bullets) - 1) + row_h / 2
@@ -167,30 +194,33 @@ def render_bullets(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
         )
 
     for i, bullet in enumerate(bullets):
-        appear = _stagger(t, i, len(bullets))
+        appear = _stagger(t, i, len(bullets), spread=0.42)
         if appear <= 0:
             continue
+        slide = mot.out_back(appear)
         cy = top + row_h * i + row_h / 2
+        r = radius * (0.55 + 0.45 * slide)
         draw.ellipse(
-            [circle_x - radius, cy - radius, circle_x + radius, cy + radius],
+            [circle_x - r, cy - r, circle_x + r, cy + r],
             fill=rgba("#0A1219", 255),
-            outline=rgba(theme.palette.accent, int(190 * appear)),
-            width=max(1, theme.px(1.4)),
+            outline=rgba(theme.palette.accent, int(200 * clamp01(appear * 2))),
+            width=max(1, theme.px(1.6)),
         )
-        num_font = theme.mono_bold(20)
-        text_center(draw, (circle_x, cy), str(i + 1), num_font, theme.palette.accent, int(255 * appear))
+        num_font = theme.mono_bold(20 if theme.vertical else 22)
+        text_center(draw, (circle_x, cy), str(i + 1), num_font, theme.palette.accent,
+                    int(255 * clamp01(appear * 2)))
 
         max_text_w = width - radius * 2 - theme.px(46)
         lines = theme.wrap(bullet, text_font, max_text_w)[:3]
         line_h = int(text_font.size * 1.34)
         text_y = cy - (line_h * len(lines)) / 2
-        offset = int((1 - appear) * theme.px(16))
+        dx = int((1 - slide) * theme.px(52))
         for j, line in enumerate(lines):
             draw.text(
-                (x0 + radius * 2 + theme.px(24), text_y + j * line_h + offset),
+                (x0 + radius * 2 + theme.px(24) + dx, text_y + j * line_h),
                 line,
                 font=text_font,
-                fill=rgba(theme.palette.text_soft, int(255 * appear)),
+                fill=rgba(theme.palette.text_soft, int(255 * clamp01(appear * 1.6))),
             )
 
     canvas.alpha_composite(layer)
@@ -198,6 +228,22 @@ def render_bullets(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
 
 
 # ---------------------------------------------------------------------- stat
+_COUNT_RE = __import__("re").compile(r"^([^\d+\-]*)(-?\d+(?:\.\d+)?)(.*)$")
+
+
+def _count_up(value: str, progress: float) -> str:
+    """Numbers tick up as the card lands; anything else is shown as written."""
+    match = _COUNT_RE.match(value.strip())
+    if not match:
+        return value
+    prefix, number, suffix = match.groups()
+    decimals = len(number.split(".")[1]) if "." in number else 0
+    target = float(number)
+    current = target * mot.out_quint(progress)
+    shown = f"{current:.{decimals}f}" if decimals else f"{int(round(current))}"
+    return f"{prefix}{shown}{suffix}"
+
+
 def render_stat(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Image.Image:
     theme = frame.theme
     x0, y0, x1, y1 = frame.content
@@ -206,10 +252,14 @@ def render_stat(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Im
 
     heading = frame.scene.heading or ""
     if heading:
-        head_font, head_lines = theme.fit_heading(heading, width, max_lines=2, start=46, minimum=30)
+        head_font, head_lines = theme.fit_heading(heading, width, max_lines=2, start=52, minimum=32)
         head_line_h = int(head_font.size * 1.3)
-        for i, line in enumerate(head_lines):
-            draw.text((x0, y0 + i * head_line_h), line, font=head_font, fill=rgba(theme.palette.text, 255))
+        word_total = sum(len(line.split(" ")) for line in head_lines)
+        first = 0
+        for index, line in enumerate(head_lines):
+            mot.pop_line(layer, (x0, y0 + index * head_line_h), line, head_font,
+                         theme.palette.text, t, first, word_total, spread=0.3, rise=18)
+            first += len(line.split(" "))
         y0 += head_line_h * len(head_lines) + theme.px(20)
 
     stats = frame.scene.stats[:3]
@@ -222,20 +272,22 @@ def render_stat(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Im
         centers = [(x0 + col_w * (i + 0.5), y0 + (y1 - y0) * 0.5) for i in range(len(stats))]
 
     for i, stat in enumerate(stats):
-        appear = _stagger(t, i, len(stats), spread=0.35)
+        appear = _stagger(t, i, len(stats), spread=0.32)
         if appear <= 0:
             continue
         cx, cy = centers[i]
-        value_font = theme.bold(118 if theme.vertical else 108)
-        value = shorten(stat.value, 9)
-        text_center(draw, (cx, cy - theme.px(28)), value, value_font, theme.palette.accent, int(255 * appear))
-        label_font = theme.semibold(28)
+        value_font = theme.bold(124 if theme.vertical else 116)
+        value = shorten(_count_up(stat.value, appear), 9)
+        scale = 0.9 + 0.1 * mot.out_back(appear)
+        text_center(draw, (cx, cy - theme.px(28) - int((1 - scale) * 20)), value, value_font,
+                    theme.palette.accent, int(255 * clamp01(appear * 1.8)))
+        label_font = theme.semibold(30 if theme.vertical else 32)
         text_center(draw, (cx, cy + theme.px(58)), shorten(stat.label, 34), label_font,
-                    theme.palette.text_soft, int(255 * appear))
+                    theme.palette.text_soft, int(255 * clamp01(appear * 1.6)))
         if stat.note:
-            note_font = theme.sans(21)
-            text_center(draw, (cx, cy + theme.px(94)), shorten(stat.note, 46), note_font,
-                        theme.palette.muted, int(220 * appear))
+            note_font = theme.sans(22 if theme.vertical else 24)
+            text_center(draw, (cx, cy + theme.px(96)), shorten(stat.note, 46), note_font,
+                        theme.palette.muted, int(220 * clamp01(appear * 1.4)))
 
     canvas.alpha_composite(layer)
     return canvas
@@ -360,7 +412,7 @@ def render_diagram(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
     levels = _levels(nodes, edges)
     level_count = max(levels.values()) + 1
     direction = diagram.direction
-    if theme.vertical and direction == "lr" and level_count > 3:
+    if theme.vertical and direction == "lr" and level_count > 2:
         direction = "tb"
     if not theme.vertical and direction == "tb" and level_count > 4:
         direction = "lr"
@@ -380,17 +432,19 @@ def render_diagram(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
     area = (x0, y0 + head_h, x1, y1)
     aw, ah = area[2] - area[0], area[3] - area[1]
     max_per_level = max(len(v) for v in by_level.values())
-    gap_x = theme.px(104)
-    gap_y = theme.px(64)
+    ts = _type_scale(theme)
+    gap_x = int(theme.px(104) * ts)
+    gap_y = int(theme.px(64) * ts)
     if direction == "lr":
-        node_w = min(theme.px(232), (aw - gap_x * (level_count - 1)) / level_count)
-        node_h = min(theme.px(86), (ah - gap_y * (max_per_level - 1)) / max_per_level)
+        node_w = min(theme.px(232) * ts, (aw - gap_x * (level_count - 1)) / level_count)
+        node_h = min(theme.px(86) * ts, (ah - gap_y * (max_per_level - 1)) / max_per_level)
         span_x = level_count * node_w + (level_count - 1) * gap_x
         span_y = max_per_level * node_h + (max_per_level - 1) * gap_y
     else:
-        node_h = min(theme.px(132), (ah - theme.px(76) * (level_count - 1)) / level_count)
-        node_w = min(theme.px(240), (aw - gap_x * (max_per_level - 1)) / max_per_level)
-        gap_y = max(theme.px(58), min(theme.px(150), (ah - node_h * level_count) / max(1, level_count - 1)))
+        node_h = min(theme.px(132) * ts, (ah - theme.px(76) * ts * (level_count - 1)) / level_count)
+        node_w = min(theme.px(240) * ts, (aw - gap_x * (max_per_level - 1)) / max_per_level)
+        gap_y = max(theme.px(58) * ts,
+                    min(theme.px(150) * ts, (ah - node_h * level_count) / max(1, level_count - 1)))
         span_x = max_per_level * node_w + (max_per_level - 1) * gap_x
         span_y = level_count * node_h + (level_count - 1) * gap_y
 
@@ -446,8 +500,8 @@ def render_diagram(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
             arrow_head(draw, points[-1], angle, theme.px(9), theme.palette.muted, alpha)
         if edge.label and progress > 0.6:
             mid = bezier(p0, p1, p2, p3, 0.5)
-            font = theme.mono(10)
-            label = shorten(edge.label, 13)
+            font = theme.mono(int(11 * ts))
+            label = shorten(edge.label, int(13 / ts))
             lw = draw.textlength(label, font=font)
             if direction == "lr":
                 lx = min(max(mid[0], area[0] + lw / 2 + 6), area[2] - lw / 2 - 6)
@@ -489,7 +543,7 @@ def render_diagram(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
         icon_cy = (by0 + by1) / 2
         _draw_node_icon(draw, icon, (icon_cx, icon_cy), icon_size, color, alpha)
 
-        label_font = theme.semibold(20 if theme.vertical else 21)
+        label_font = theme.semibold(int((23 if theme.vertical else 26) * ts))
         label_x = icon_cx + icon_size / 2 + theme.px(14)
         max_label_w = bx1 - label_x - theme.px(10)
         label_lines = theme.wrap(node.label, label_font, max_label_w)[:2]
@@ -497,7 +551,7 @@ def render_diagram(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
             label_lines[1] = label_lines[1][:-1] + "…"
         line_h = int(label_font.size * 1.2)
         if node.note:
-            note_font = theme.mono(12)
+            note_font = theme.mono(int((14 if theme.vertical else 15) * ts))
             block_h = line_h * len(label_lines) + theme.px(16)
             top = icon_cy - block_h / 2
             for row, line in enumerate(label_lines):
@@ -542,16 +596,17 @@ def render_api(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Ima
         head_font, head_lines = theme.fit_heading(heading, content_w, max_lines=1, start=38, minimum=26)
         head_h = int(head_font.size * 1.5)
 
-    small = theme.mono(13)
-    body_font = theme.mono(14)
-    body_line_h = theme.px(21)
+    ts = _type_scale(theme)
+    small = theme.mono(int(16 * ts))
+    body_font = theme.mono(int(18 * ts))
+    body_line_h = int(theme.px(22) * ts)
     req_body = pretty_json(api.body, max_lines=10) if api.body is not None else []
     headers = list(api.headers.items())[:4]
     res_body = pretty_json(api.response_body, max_lines=14)
     req_lines = len(headers) + len(req_body) + (1 if req_body else 0)
     res_lines = len(res_body)
 
-    chrome = theme.px(46) + theme.px(16) + theme.px(34) + theme.px(12) + theme.px(16)
+    chrome = int((theme.px(46) + theme.px(16) + theme.px(34) + theme.px(12) + theme.px(16)) * ts)
     needed_req = chrome + req_lines * body_line_h
     needed_res = chrome + res_lines * body_line_h
     gap = theme.px(20)
@@ -594,25 +649,26 @@ def render_api(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Ima
         draw.rounded_rectangle(
             [bx0, by0, bx0 + theme.px(4), by0 + theme.px(34)], radius=2, fill=rgba(accent, alpha)
         )
-        font = theme.mono(14)
+        font = theme.mono(int(16 * ts))
         theme.tracked(draw, (bx0 + theme.px(18), by0 + theme.px(13)), title, font, theme.palette.muted, 0.16)
         if subtitle:
             w = draw.textlength(subtitle, font=font)
             draw.text((bx1 - theme.px(18) - w, by0 + theme.px(13)), subtitle, font=font,
                       fill=rgba(theme.palette.dim, alpha))
-        return bx0 + theme.px(20), by0 + theme.px(46), bx1 - theme.px(20), by1 - theme.px(16)
+        return (bx0 + theme.px(20), by0 + int(theme.px(48) * ts),
+                bx1 - theme.px(20), by1 - theme.px(16))
 
     # Request
     appear_req = ease(clamp01(t / 0.35))
     rx0, ry0, rx1, ry1 = panel(panels[0], "REQUEST", theme.palette.accent, appear_req, api.method)
-    method_font = theme.mono_bold(17)
+    method_font = theme.mono_bold(int(18 * ts))
     method_w, method_h = pill(
         draw, (rx0, ry0), api.method, method_font,
-        "#04121A", theme.palette.accent, pad_x=theme.px(10), pad_y=theme.px(5),
+        "#04121A", theme.palette.accent, pad_x=int(theme.px(11) * ts), pad_y=int(theme.px(5) * ts),
         alpha=int(255 * appear_req),
     )
-    url_font = theme.mono(17)
-    url = shorten(api.path, 52)
+    url_font = theme.mono(int(21 * ts))
+    url = shorten(api.path, int(52 / ts))
     draw.text(
         (rx0 + method_w + theme.px(12), ry0 + theme.px(6)),
         url, font=url_font, fill=rgba(theme.palette.text, int(255 * appear_req)),
@@ -621,7 +677,7 @@ def render_api(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Ima
     for key, value in headers:
         if cursor_y > ry1 - body_line_h:
             break
-        draw.text((rx0, cursor_y), shorten(f"{key}: {value}", 46, strip=False), font=small,
+        draw.text((rx0, cursor_y), shorten(f"{key}: {value}", int(46 / ts), strip=False), font=small,
                   fill=rgba(theme.palette.muted, int(255 * appear_req)))
         cursor_y += body_line_h
     if req_body:
@@ -629,7 +685,7 @@ def render_api(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Ima
         for line in req_body:
             if cursor_y > ry1 - body_line_h:
                 break
-            draw.text((rx0, cursor_y), shorten(line, 52, strip=False), font=body_font,
+            draw.text((rx0, cursor_y), shorten(line, int(52 / ts), strip=False), font=body_font,
                       fill=rgba(theme.palette.str_, int(255 * appear_req)))
             cursor_y += body_line_h
 
@@ -646,18 +702,19 @@ def render_api(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Ima
         status = api.response_status or 200
         color = _STATUS_COLORS.get(status, "#34D399" if status < 400 else "#F87171")
         px0, py0, px1, py1 = panel(panels[1], "RESPONSE", color, appear_res)
-        status_font = theme.mono_bold(17)
-        pill(draw, (px0, py0), str(status), status_font, "#04121A", color,
-             pad_x=theme.px(10), pad_y=theme.px(5), alpha=int(255 * appear_res))
+        status_font = theme.mono_bold(int(18 * ts))
+        status_w, _ = pill(draw, (px0, py0), str(status), status_font, "#04121A", color,
+                           pad_x=int(theme.px(11) * ts), pad_y=int(theme.px(5) * ts),
+                           alpha=int(255 * appear_res))
         meta = []
         if api.latency_ms:
             meta.append(f"{api.latency_ms} ms")
         meta.append("application/json")
-        draw.text((px0 + theme.px(58), py0 + theme.px(7)), " · ".join(meta), font=small,
+        draw.text((px0 + status_w + theme.px(14), py0 + int(theme.px(7) * ts)), " · ".join(meta), font=small,
                   fill=rgba(theme.palette.muted, int(255 * appear_res)))
         from ..highlight import highlight_lines
 
-        line_y = py0 + theme.px(42)
+        line_y = py0 + int(theme.px(42) * ts)
         rendered = highlight_lines("\n".join(res_body), "json")
         for tokens in rendered:
             if line_y > py1 - body_line_h:
@@ -673,25 +730,25 @@ def render_api(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Ima
 
 
 # ------------------------------------------------------------------- browser
-def _browser_block_height(theme: Theme, block, page_w: float, body_font, code_font) -> int:
+def _browser_block_height(theme: Theme, block, page_w: float, body_font, code_font, u) -> int:
     if block.type == "heading":
-        return theme.px(54)
+        return u(52)
     if block.type == "text":
         lines = theme.wrap(block.text or "", body_font, page_w)[:4]
-        return int(len(lines) * theme.px(32) + theme.px(10))
+        return int(len(lines) * u(38) + u(10))
     if block.type == "list":
         height = 0
         for item in block.items[:4]:
-            height += theme.px(30) * min(2, max(1, len(theme.wrap(item, body_font, page_w - theme.px(24)))))
-        return height + theme.px(8)
+            height += u(38) * min(2, max(1, len(theme.wrap(item, body_font, page_w - u(26)))))
+        return height + u(8)
     if block.type == "code":
-        return theme.px(28) + min(6, len((block.text or "").split("\n"))) * theme.px(22) + theme.px(14)
+        return u(28) + min(6, len((block.text or "").split("\n"))) * u(26) + u(14)
     if block.type == "table":
-        return min(5, len(block.rows)) * theme.px(28) + theme.px(10)
+        return min(5, len(block.rows)) * u(34) + u(10)
     if block.type == "badge":
-        return theme.px(34)
+        return u(36)
     if block.type == "input":
-        return theme.px(52)
+        return u(56)
     return 0
 
 
@@ -703,17 +760,22 @@ def render_browser(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
     cx0, cy0, cx1, cy1 = frame.content
     content_w, content_h = cx1 - cx0, cy1 - cy0
     layer, draw = new_layer(canvas.size)
-    radius = theme.px(14)
-    bar_h = theme.px(44)
-    page_pad = theme.px(26)
+    ts = _type_scale(theme)
+
+    def u(value: float) -> int:
+        return int(theme.px(value) * ts)
+
+    radius = u(14)
+    bar_h = u(44)
+    page_pad = u(24)
     page_w = content_w - page_pad * 2
-    body_font = theme.sans(24)
-    heading_font = theme.semibold(38)
-    code_font = theme.mono(16)
-    small = theme.mono(13)
+    body_font = theme.sans(int(26 * ts))
+    heading_font = theme.semibold(int(42 * ts))
+    code_font = theme.mono(int(18 * ts))
+    small = theme.mono(int(15 * ts))
 
     blocks = browser.blocks[:8]
-    page_h = sum(_browser_block_height(theme, b, page_w, body_font, code_font) for b in blocks)
+    page_h = sum(_browser_block_height(theme, b, page_w, body_font, code_font, u) for b in blocks)
     needed = bar_h + page_pad * 2 + page_h
     x0, y0, x1, y1 = frame.window_box(needed, min_ratio=0.3)
     win_w, win_h = x1 - x0, y1 - y0
@@ -730,8 +792,8 @@ def render_browser(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
         r = theme.px(4.6)
         draw.ellipse([cx - r, y0 + bar_h / 2 - r, cx + r, y0 + bar_h / 2 + r], fill=rgba(color, 255))
 
-    url_font = theme.mono(14)
-    url = shorten(browser.url, 46)
+    url_font = theme.mono(int(17 * ts))
+    url = shorten(browser.url, int(46 / ts))
     url_w = draw.textlength(url, font=url_font)
     pill_w = min(win_w - theme.px(200), url_w + theme.px(52))
     pill_x = x0 + (win_w - pill_w) / 2
@@ -764,46 +826,46 @@ def render_browser(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
         if block.type == "heading":
             draw.text((page_x0, cursor), shorten(block.text or "", 48), font=heading_font,
                       fill=rgba(theme.palette.text, alpha))
-            cursor += theme.px(54)
+            cursor += u(54)
         elif block.type == "text":
             for line in theme.wrap(block.text or "", body_font, page_w)[:4]:
-                if cursor > bottom - theme.px(24):
+                if cursor > bottom - u(24):
                     break
                 draw.text((page_x0, cursor), line, font=body_font, fill=rgba(theme.palette.text_soft, alpha))
-                cursor += theme.px(32)
-            cursor += theme.px(10)
+                cursor += u(32)
+            cursor += u(10)
         elif block.type == "list":
             for item in block.items[:4]:
-                if cursor > bottom - theme.px(24):
+                if cursor > bottom - u(24):
                     break
                 draw.ellipse(
-                    [page_x0, cursor + theme.px(8), page_x0 + theme.px(6), cursor + theme.px(14)],
+                    [page_x0, cursor + u(8), page_x0 + u(6), cursor + u(14)],
                     fill=rgba(theme.palette.accent, alpha),
                 )
-                lines = theme.wrap(item, body_font, page_w - theme.px(24))[:2]
+                lines = theme.wrap(item, body_font, page_w - u(24))[:2]
                 for j, line in enumerate(lines):
-                    draw.text((page_x0 + theme.px(20), cursor + j * theme.px(30)), line,
+                    draw.text((page_x0 + u(20), cursor + j * u(30)), line,
                               font=body_font, fill=rgba(theme.palette.text_soft, alpha))
-                cursor += theme.px(30) * max(1, len(lines))
-            cursor += theme.px(8)
+                cursor += u(30) * max(1, len(lines))
+            cursor += u(8)
         elif block.type == "code":
             lines = (block.text or "").split("\n")[:6]
-            box_h = theme.px(28) + len(lines) * theme.px(22)
+            box_h = u(28) + len(lines) * u(22)
             if cursor + box_h > bottom:
                 break
             draw.rounded_rectangle(
                 [page_x0, cursor, page_x0 + page_w, cursor + box_h],
-                radius=theme.px(8), fill=rgba("#0A1118", alpha), outline=rgba(theme.palette.edge_soft, alpha),
+                radius=u(8), fill=rgba("#0A1118", alpha), outline=rgba(theme.palette.edge_soft, alpha),
             )
             from ..highlight import highlight_lines
 
             for row, tokens in enumerate(highlight_lines("\n".join(lines), block.language)):
-                x = page_x0 + theme.px(14)
-                y = cursor + theme.px(14) + row * theme.px(22)
+                x = page_x0 + u(14)
+                y = cursor + u(14) + row * u(22)
                 for chunk, hex_color in tokens:
                     draw.text((x, y), chunk, font=code_font, fill=rgba(hex_color, alpha))
                     x += draw.textlength(chunk, font=code_font)
-            cursor += box_h + theme.px(14)
+            cursor += box_h + u(14)
         elif block.type == "table":
             rows = block.rows[:5]
             if not rows:
@@ -811,35 +873,35 @@ def render_browser(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
             cols = max(1, len(rows[0]))
             col_w = page_w / cols
             for r, row in enumerate(rows):
-                if cursor + theme.px(28) > bottom:
+                if cursor + u(28) > bottom:
                     break
                 if r == 0:
                     draw.rounded_rectangle(
-                        [page_x0, cursor, page_x0 + page_w, cursor + theme.px(26)],
-                        radius=theme.px(5), fill=rgba("#131E29", alpha),
+                        [page_x0, cursor, page_x0 + page_w, cursor + u(26)],
+                        radius=u(5), fill=rgba("#131E29", alpha),
                     )
                 for c, cell in enumerate(row[:cols]):
                     draw.text(
-                        (page_x0 + theme.px(10) + c * col_w, cursor + theme.px(6)),
+                        (page_x0 + u(10) + c * col_w, cursor + u(6)),
                         shorten(str(cell), 18), font=small,
                         fill=rgba(theme.palette.text if r == 0 else theme.palette.text_soft, alpha),
                     )
-                draw.line([(page_x0, cursor + theme.px(26)), (page_x0 + page_w, cursor + theme.px(26))],
+                draw.line([(page_x0, cursor + u(26)), (page_x0 + page_w, cursor + u(26))],
                           fill=rgba(theme.palette.edge_soft, alpha), width=1)
-                cursor += theme.px(28)
-            cursor += theme.px(10)
+                cursor += u(28)
+            cursor += u(10)
         elif block.type == "badge":
             pill(draw, (page_x0, cursor), shorten(block.text or "", 28), small,
                  theme.palette.accent, "#0E2430", alpha=alpha, border=theme.palette.accent_dim)
-            cursor += theme.px(34)
+            cursor += u(34)
         elif block.type == "input":
             draw.rounded_rectangle(
-                [page_x0, cursor, page_x0 + page_w, cursor + theme.px(40)],
-                radius=theme.px(7), fill=rgba("#0A1118", alpha), outline=rgba(theme.palette.edge, alpha),
+                [page_x0, cursor, page_x0 + page_w, cursor + u(40)],
+                radius=u(7), fill=rgba("#0A1118", alpha), outline=rgba(theme.palette.edge, alpha),
             )
-            draw.text((page_x0 + theme.px(12), cursor + theme.px(10)), shorten(block.text or "", 44),
-                      font=theme.mono(15), fill=rgba(theme.palette.dim, alpha))
-            cursor += theme.px(52)
+            draw.text((page_x0 + u(12), cursor + u(10)), shorten(block.text or "", 44),
+                      font=theme.mono(int(17 * ts)), fill=rgba(theme.palette.dim, alpha))
+            cursor += u(52)
 
     canvas.alpha_composite(layer)
     return canvas

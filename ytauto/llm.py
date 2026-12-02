@@ -41,22 +41,6 @@ def _env(name: str, default: str = "") -> str:
 
 def available_providers() -> list[Provider]:
     providers: list[Provider] = []
-    github_token = _env("GITHUB_TOKEN") or _env("GH_TOKEN")
-    if github_token:
-        providers.append(
-            Provider(
-                name="github",
-                base_url=_env("GITHUB_MODELS_BASE_URL", "https://models.github.ai/inference"),
-                api_key=github_token,
-                model=_env("GITHUB_MODELS_MODEL", "openai/gpt-4o-mini"),
-                label="GitHub Models",
-                alt_models=(
-                    "openai/gpt-4.1-mini",
-                    "meta/Llama-3.3-70B-Instruct",
-                    "mistral-ai/Mistral-Small-3.1-25B-Instruct",
-                ),
-            )
-        )
     if _env("GROQ_API_KEY"):
         providers.append(
             Provider(
@@ -77,6 +61,39 @@ def available_providers() -> list[Provider]:
                 model=_env("GEMINI_MODEL", "gemini-2.5-flash"),
                 label="Gemini",
                 alt_models=("gemini-2.5-flash-lite",),
+            )
+        )
+    if _env("CEREBRAS_API_KEY"):
+        providers.append(
+            Provider(
+                name="cerebras",
+                base_url="https://api.cerebras.ai/v1",
+                api_key=_env("CEREBRAS_API_KEY"),
+                model=_env("CEREBRAS_MODEL", "llama-3.3-70b"),
+                label="Cerebras",
+            )
+        )
+    if _env("OPENROUTER_API_KEY"):
+        providers.append(
+            Provider(
+                name="openrouter",
+                base_url="https://openrouter.ai/api/v1",
+                api_key=_env("OPENROUTER_API_KEY"),
+                model=_env("OPENROUTER_MODEL", "meta-llama/llama-3.3-70b-instruct:free"),
+                label="OpenRouter",
+                alt_models=("deepseek/deepseek-chat-v3-0324:free",),
+            )
+        )
+    if not providers and not _env("OPENAI_API_KEY"):
+        # Last resort: a keyless public endpoint. It is rate limited and may be
+        # unavailable, which is why the offline planner exists.
+        providers.append(
+            Provider(
+                name="pollinations",
+                base_url=_env("POLLINATIONS_BASE_URL", "https://text.pollinations.ai/openai"),
+                api_key="anonymous",
+                model=_env("POLLINATIONS_MODEL", "openai"),
+                label="Pollinations",
             )
         )
     if _env("OPENAI_API_KEY") and _env("OPENAI_BASE_URL"):
@@ -194,8 +211,6 @@ class LLMClient:
             "Content-Type": "application/json",
             "Accept": "application/json",
         }
-        if provider.name == "github":
-            headers["X-GitHub-Api-Version"] = "2022-11-28"
         response = self.session.post(
             f"{provider.base_url.rstrip('/')}/chat/completions",
             headers=headers,
