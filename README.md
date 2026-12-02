@@ -148,7 +148,11 @@ Nothing here activates billing, paid plans or paid APIs. The workflow only uses 
 
 - Terminal scenes must carry an executable demo. The sandbox runs it and captures stdout.
 - API scenes must carry a real loopback server and request. The response is captured live.
-- If a demo fails, the scene degrades to a code view instead of showing invented output.
+- If a demo fails, the scene degrades to a code view instead of showing invented output, and
+  the narration is rewritten to describe that code instead of the output that never appeared.
+- A measurement scene has to prove its numbers. When the scene carries a demo, only the
+  figures that demo printed survive; in `review`, `research` and `news`, a stat scene without
+  an executable demo is dropped and its numeric sentences are removed.
 - If Pixabay is missing or returns nothing useful, the scene becomes a motion graphic.
 - Credits for any stock clip are written to `*-credits.txt` in the artifact.
 
