@@ -189,7 +189,7 @@ def render_bullets(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
     # that does. Short lists in a tall frame get big type instead of a small
     # island of text with dead space underneath.
     layout = None
-    for base in range(22, 45, 2):
+    for base in range(22, 55, 2):
         font = theme.sans(base)
         line_h = int(font.size * 1.34)
         wrapped = [theme.wrap(bullet, font, max_text_w) for bullet in bullets]
@@ -215,7 +215,7 @@ def render_bullets(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
         layout = (font, line_h, trimmed, heights, gap, sum(heights))
 
     text_font, line_h, wrapped, heights, gap, total = layout
-    top = block_top + max(0.0, (available - total) * (0.22 if theme.vertical else 0.4))
+    top = block_top + max(0.0, (available - total) * (0.22 if theme.vertical else 0.5))
     tops: list[float] = []
     cursor = top
     for h in heights:
@@ -856,11 +856,12 @@ def _browser_block_height(theme: Theme, block, page_w: float, body_font, code_fo
         return int(len(lines) * u(38) + u(10))
     if block.type == "list":
         height = 0
-        for item in block.items[:4]:
+        for item in [entry for entry in block.items[:4] if entry.strip()]:
             height += u(38) * min(2, max(1, len(theme.wrap(item, body_font, page_w - u(26)))))
         return height + u(8)
     if block.type == "code":
-        return u(28) + min(6, len((block.text or "").split("\n"))) * u(26) + u(14)
+        lines = [row for row in (block.text or "").split("\n") if row.strip()][:6]
+        return u(28) + len(lines) * u(26) + u(14) if lines else 0
     if block.type == "table":
         return min(5, len(block.rows)) * u(34) + u(10)
     if block.type == "badge":
@@ -956,7 +957,7 @@ def render_browser(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
                 cursor += u(32)
             cursor += u(10)
         elif block.type == "list":
-            for item in block.items[:4]:
+            for item in [entry for entry in block.items[:4] if entry.strip()]:
                 if cursor > bottom - u(24):
                     break
                 draw.ellipse(
@@ -970,7 +971,9 @@ def render_browser(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
                 cursor += u(30) * max(1, len(lines))
             cursor += u(8)
         elif block.type == "code":
-            lines = (block.text or "").split("\n")[:6]
+            lines = [row for row in (block.text or "").split("\n") if row.strip()][:6]
+            if not lines:
+                continue
             box_h = u(28) + len(lines) * u(22)
             if cursor + box_h > bottom:
                 break
