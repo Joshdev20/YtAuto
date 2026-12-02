@@ -1,0 +1,118 @@
+from __future__ import annotations
+
+import pytest
+
+from ytauto.categories import CATEGORIES, CATEGORY_KEYS, category_for
+from ytauto.config import VideoSpec, spec_from_env
+from ytauto.fallback_planner import build_fallback_plan
+from ytauto.planner import Planner, _scene_spec_text, system_prompt
+from ytauto.scene import Plan, Scene, StockSpec, normalise_plan
+
+
+def test_every_category_has_a_complete_brief():
+    assert set(CATEGORIES) == set(CATEGORY_KEYS)
+    assert len(CATEGORIES) >= 8
+    for key, category in CATEGORIES.items():
+        assert category.key == key
+        assert category.persona and category.brief and category.tone
+        assert category.visual_mix and category.must_include
+        assert 0 <= category.max_stock <= 5
+        assert len(category.fallback_steps) >= 3
+
+
+def test_category_for_normalises_input_and_falls_back():
+    assert category_for("Review").key == "review"
+    assert category_for("tutorial").key == "tutorial"
+    assert category_for("  NEWS ").key == "news"
+    assert category_for("nonsense").key == "explainer"
+    assert category_for(None).key == "explainer"
+
+
+def test_spec_validates_category():
+    assert VideoSpec(category="Review").category == "review"
+    assert VideoSpec(category="not-a-category").category == "explainer"
+    assert VideoSpec().category == "explainer"
+
+
+def test_spec_from_env_reads_category(monkeypatch):
+    monkeypatch.setenv("VIDEO_TOPIC", "A review")
+    monkeypatch.setenv("VIDEO_CATEGORY", "review")
+    assert spec_from_env().category == "review"
+
+
+def test_prompts_carry_the_category():
+    review = category_for("review")
+    prompt = system_prompt(review)
+    assert review.persona in prompt
+    assert "senior software engineer" not in prompt
+
+    spec = _scene_spec_text("long", review)
+    assert "measured result" in review.brief
+    assert "Max 5 per video" not in spec
+
+    explainer = _scene_spec_text("long", category_for("explainer"))
+    assert "Max 2 per video" in explainer
+
+    tutorial = _scene_spec_text("long", category_for("tutorial"))
+    assert "not allowed in this category" in tutorial
+
+
+def test_planner_uses_category_system_prompt():
+    class DummyClient:
+        configured = True
+
+    spec = VideoSpec(topic="A GPU review", fmt="long", target_seconds=300, category="review")
+    planner = Planner(DummyClient(), spec)
+    assert planner.category.key == "review"
+    assert category_for("review").persona in planner.system
+
+
+def _stock_scene(index: int) -> Scene:
+    return Scene(
+        kind="stock",
+        heading=f"B roll {index}",
+        narration="Outside, a data centre under a bright sky.",
+        stock=StockSpec(query="data centre exterior"),
+    )
+
+
+def test_normalise_plan_caps_stock_scenes():
+    plan = Plan(title="T", scenes=[_stock_scene(1), _stock_scene(2), _stock_scene(3), _stock_scene(4)])
+    result = normalise_plan(plan, fmt="long", target_seconds=300, use_stock=True, max_stock=2)
+    kinds = [scene.kind for scene in result.scenes]
+    assert kinds.count("stock") == 2
+    assert any("stock scene limit" in note for note in result.notes)
+
+
+def test_fallback_plan_follows_category_beats():
+    review = build_fallback_plan(
+        VideoSpec(topic="Postgres 18 review", fmt="long", target_seconds=300, category="review")
+    )
+    headings = [scene.heading for scene in review.scenes if scene.heading]
+    assert "What it claims" in headings
+    assert "Who it suits" in headings
+    assert review.scenes[0].caption == "Hands-on review"
+
+    explainer = build_fallback_plan(
+        VideoSpec(topic="how queues work", fmt="long", target_seconds=300, category="explainer")
+    )
+    explainer_headings = [scene.heading for scene in explainer.scenes if scene.heading]
+    assert "What it claims" not in explainer_headings
+    assert any(note.startswith("Generated with the offline planner") for note in review.notes)
+
+
+def test_fallback_plan_keeps_code_for_tutorial():
+    plan = build_fallback_plan(
+        VideoSpec(topic="a queue in python", fmt="long", target_seconds=300, category="tutorial")
+    )
+    kinds = [scene.kind for scene in plan.scenes]
+    assert "code" in kinds or "bullets" in kinds
+
+
+@pytest.mark.parametrize("category", ["news", "story", "career"])
+def test_non_demo_categories_do_not_claim_code(category):
+    plan = build_fallback_plan(
+        VideoSpec(topic="the state of AI tooling", fmt="shorts", target_seconds=45, category=category)
+    )
+    assert plan.scenes[0].kind == "title"
+    assert all(scene.narration for scene in plan.scenes)

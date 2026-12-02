@@ -13,6 +13,21 @@ on:
         required: false
         default: ""
         type: string
+      category:
+        description: "Video category: explainer (how it works), tutorial (build it), review (hands-on test), comparison (A vs B), news (what shipped), story (documentary), research (paper), security (breakdown), career (advice)"
+        required: true
+        default: explainer
+        type: choice
+        options:
+          - explainer
+          - tutorial
+          - review
+          - comparison
+          - news
+          - story
+          - research
+          - security
+          - career
       use_repo_script:
         description: "Use input/script.txt from the repo instead of the script input"
         required: false
@@ -94,6 +109,7 @@ jobs:
       VIDEO_TOPIC: ${{ inputs.topic }}
       VIDEO_SCRIPT: ${{ inputs.script }}
       VIDEO_FORMAT: ${{ inputs.format }}
+      VIDEO_CATEGORY: ${{ inputs.category }}
       VIDEO_SECONDS: ${{ inputs.duration_seconds }}
       SPEECH_SPEED: ${{ inputs.speed }}
       VIDEO_QUALITY: ${{ inputs.quality }}
@@ -167,7 +183,7 @@ jobs:
 
       - name: Show run configuration
         run: |
-          echo "format=$VIDEO_FORMAT quality=$VIDEO_QUALITY seconds=$VIDEO_SECONDS"
+          echo "format=$VIDEO_FORMAT quality=$VIDEO_QUALITY seconds=$VIDEO_SECONDS category=$VIDEO_CATEGORY"
           echo "topic_chars=${#VIDEO_TOPIC} script_chars=${#VIDEO_SCRIPT}"
           echo "music=$BACKGROUND_MUSIC stock=$USE_STOCK_FOOTAGE retention=$ARTIFACT_RETENTION_DAYS"
           python --version

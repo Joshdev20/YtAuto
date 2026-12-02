@@ -29,6 +29,16 @@ Drop a `.ttf` into `assets/fonts/` using the role name:
 
 Variable fonts work; the theme selects the `Regular`, `SemiBold` and `Bold` named instances.
 
+## Change a category's behaviour
+
+`ytauto/categories.py` holds one entry per category: the narrator persona, the brief given to
+the planner, the visual mix, the honesty rule and the stock cap. Edit the text and the next
+run follows it. To add a category:
+
+1. Add an entry to `CATEGORIES` with a unique `key`.
+2. Add the key to the `category` options in `.github/workflows/generate.yml`.
+3. Run the tests: `python -m pytest tests/test_categories.py`.
+
 ## Change the voice
 
 Pick a voice in the workflow form, or set `VIDEO_VOICE` for local runs. Current options:

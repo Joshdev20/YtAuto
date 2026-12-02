@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from ytauto.categories import CATEGORY_KEYS, category_for
 from ytauto.config import VideoSpec
 from ytauto.fallback_planner import build_fallback_plan
 from ytauto.planner import _key_phrases, derive_title, split_script
@@ -95,22 +96,27 @@ def test_narration_is_trimmed():
     assert len(out.scenes[0].narration.split()) <= 110
 
 
-def test_all_prompts_format():
+@pytest.mark.parametrize("category_key", list(CATEGORY_KEYS))
+def test_all_prompts_format(category_key):
     from ytauto.planner import (
         OUTLINE_PROMPT,
         SCRIPT_PROMPT,
         SHORT_PROMPT,
-        Planner,
         _scene_spec_text,
         _section_prompt,
     )
 
-    OUTLINE_PROMPT.format(minutes=8, topic="queues", count=5)
+    category = category_for(category_key)
+    OUTLINE_PROMPT.format(minutes=8, topic="queues", count=5,
+                          category=category.prompt_block("long"))
     SHORT_PROMPT.format(seconds=45, topic="queues", count=6,
-                        scene_spec=_scene_spec_text("shorts"))
+                        category=category.prompt_block("shorts"),
+                        must_include=category.must_include,
+                        scene_spec=_scene_spec_text("shorts", category))
     SCRIPT_PROMPT.format(beats="1. hello", fmt="long", count=1,
-                         scene_spec=_scene_spec_text("long"))
-    _section_prompt({"heading": "h", "goal": "g"}, 0, 3, 2, "long", "queues")
+                         category=category.prompt_block("long"),
+                         scene_spec=_scene_spec_text("long", category))
+    _section_prompt({"heading": "h", "goal": "g"}, 0, 3, 2, "long", "queues", category)
 
 
 class _StubClient:
@@ -180,7 +186,6 @@ def test_script_plan_keeps_creator_words():
 
 
 def test_script_plan_uses_matching_demos():
-    from ytauto.config import VideoSpec
     from ytauto.fallback_planner import build_fallback_plan
 
     script = (

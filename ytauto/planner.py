@@ -11,6 +11,7 @@ import math
 import re
 from typing import Any
 
+from .categories import Category, category_for
 from .config import VideoSpec
 from .llm import LLMClient, LLMUnavailable, extract_json
 from .logging_utils import get_logger
@@ -20,20 +21,18 @@ log = get_logger("ytauto.planner")
 
 WORDS_PER_SECOND = 2.55
 
-SYSTEM_PROMPT = """You are a senior software engineer and technical educator who scripts \
-explainer videos for a developer YouTube channel about programming, software \
-architecture and AI.
+SYSTEM_PROMPT = """You are {persona}.
 
 You output only valid JSON. No prose, no markdown fences.
 
-The videos are visual: viewers watch code, terminals, architecture diagrams and \
-API calls. Narration must describe exactly what is on screen at that moment, using \
-the same names the viewer sees. Never say "as you can see" without naming the thing.
+The videos are visual: every scene has a picture, and the narration has to match \
+it. Describe exactly what is on screen at that moment, using the same names the \
+viewer sees. Never say "as you can see" without naming the thing.
 
 Absolute rules:
-- Never invent command output, HTTP responses, benchmark numbers or quotes. If a \
-scene needs real output, describe a runnable demo project and let the renderer \
-execute it.
+- Never invent command output, HTTP responses, benchmark numbers, dates, versions, \
+quotes or people. If a scene needs real output, describe a runnable demo project and \
+let the renderer execute it.
 - Demo projects must run offline with python3 standard library only. No pip \
 install, no network calls, no Docker, no external services.
 - No markdown, no emojis, no URLs, no hashtags in narration.
@@ -42,9 +41,26 @@ install, no network calls, no Docker, no external services.
 precisely without inventing specifics."""
 
 
-def _scene_spec_text(fmt: str) -> str:
+def system_prompt(category: Category) -> str:
+    return SYSTEM_PROMPT.format(persona=category.persona)
+
+
+def _stock_rule(category: Category) -> str:
+    if category.max_stock <= 0:
+        return (
+            "not allowed in this category: every scene must show real work, "
+            "a diagram or a screen"
+        )
+    return (
+        "only when real footage genuinely helps (opening, data centre, abstract "
+        f"scale). Max {category.max_stock} per video."
+    )
+
+
+def _scene_spec_text(fmt: str, category: Category) -> str:
     max_chars = 40 if fmt == "shorts" else 58
     max_lines = 16 if fmt == "shorts" else 22
+    stock_rule = _stock_rule(category)
     return f"""Scene object:
 {{
   "kind": "title|section|bullets|stat|code|terminal|diagram|api|browser|stock|outro",
@@ -82,14 +98,16 @@ Kind rules:
 - api: MUST include "demo" with files + server + http. Do NOT write response_status or response_body.
 - diagram: 3-7 nodes, edges reference node ids.
 - browser: 3-6 blocks, plausible UI text for a developer tool.
-- stock: only when real footage genuinely helps (intro, data centre, abstract scale). Max 2 per video.
+- stock: {stock_rule}
 - bullets: 3-4 concrete items, not generic filler.
 - stat: only with numbers you can justify; put the reasoning in "note" or skip it."""
 
 
-OUTLINE_PROMPT = """Create the outline for a {minutes:.0f}-minute technical explainer video about:
+OUTLINE_PROMPT = """Create the outline for a {minutes:.0f}-minute video about:
 
 TOPIC: {topic}
+
+{category}
 
 Return JSON:
 {{
@@ -100,22 +118,26 @@ Return JSON:
 
 Requirements:
 - Exactly {count} sections.
-- Build a real argument: hook, mental model, concrete mechanics, a worked example, trade-offs, recap.
-- Every section must be visualisable as code, terminal, diagram, API call or browser screen.
+- Build a real arc: hook, the substance in the beats this category expects, one concrete example, the counterpoint, a recap.
+- Every section has to be visualisable with the kinds listed above, not with talking-head filler.
 - No fluff sections like "Introduction" or "Conclusion". Title the sections by their idea."""
 
 
 def _section_prompt(section: dict[str, str], index: int, count: int, budget: int,
-                    fmt: str, topic: str, words: int = 0) -> str:
+                    fmt: str, topic: str, category: Category, words: int = 0) -> str:
     shape = "vertical 9:16" if fmt == "shorts" else "horizontal 16:9"
+    category_block = category.prompt_block(fmt)
+    must_include = category.must_include
     length_line = (
         f"- The whole section carries about {words} spoken words "
         f"({words / 2.5:.0f} seconds). Split that across the {budget} scenes."
         if words
         else ""
     )
-    return f"""Write {budget} scenes for section {index + 1}/{count} of a {shape} developer \
-explainer video about: {topic}
+    return f"""Write {budget} scenes for section {index + 1}/{count} of a {shape} video \
+about: {topic}
+
+{category_block}
 
 SECTION: {section.get('heading', '')}
 GOAL: {section.get('goal', '')}
@@ -125,8 +147,7 @@ Return JSON: {{"scenes": [ ...scene objects... ]}}
 Requirements:
 - {budget} scenes, each 15-45 words of narration (about 7-12 seconds).
 {length_line}
-- At least one scene must be code, terminal, diagram, api or browser. Prefer \
-terminal/api with a runnable demo when the section explains behaviour.
+- {must_include}
 - The narration of each scene must describe precisely what that scene shows: name \
 the function, the variable, the arrow or the panel the viewer is looking at, in the \
 order the eye hits them. Describe the visual, then say what it means.
@@ -134,12 +155,14 @@ order the eye hits them. Describe the visual, then say what it means.
 different files or different parts of the file.
 - Do not repeat the previous section's material. No intro/outro phrasing inside \
 the section.
-{_scene_spec_text(fmt)}"""
+{_scene_spec_text(fmt, category)}"""
 
 
-SHORT_PROMPT = """Write a {seconds}-second YouTube Shorts script for a developer channel.
+SHORT_PROMPT = """Write a {seconds}-second YouTube Shorts script for a creator channel.
 
 TOPIC: {topic}
+
+{category}
 
 Return JSON:
 {{
@@ -151,13 +174,15 @@ Return JSON:
 Requirements:
 - Exactly {count} scenes, 12-30 words of narration each (4-7 seconds).
 - Scene 1 is kind "title", the last scene is kind "outro" with 3 recap bullets.
-- At least 60% of scenes must be code, terminal, diagram, api or browser.
+- {must_include}
 - One idea only, no listicle fluff. The last narration line should land the takeaway.
 {scene_spec}"""
 
 
-SCRIPT_PROMPT = """A creator wrote this narration for a developer explainer video. \
+SCRIPT_PROMPT = """A creator wrote this narration for a video. \
 Do not rewrite the narration. Assign a visual to each beat.
+
+{category}
 
 NARRATION BEATS (keep each narration exactly as written, word for word):
 {beats}
@@ -170,7 +195,8 @@ Requirements:
 - narration = the beat text, unchanged.
 - Pick the visual that the beat describes: kind code/terminal/diagram/api/browser \
 when the beat explains code, execution, architecture or an API; bullets/stat when \
-it lists ideas or numbers; stock only if the beat is purely atmospheric.
+it lists ideas or numbers; browser for a real screen or document; stock only if the \
+beat is purely atmospheric and the category allows it.
 - heading: <= 60 chars summarising the beat.
 - For terminal/api scenes include a complete runnable "demo" (python3 stdlib only).
   Never write expected output.
@@ -182,6 +208,8 @@ class Planner:
         self.client = client
         self.spec = spec
         self.fmt = spec.fmt
+        self.category = category_for(spec.category)
+        self.system = system_prompt(self.category)
         self._shown_code: set[str] = set()
         self._shown_terminal: set[str] = set()
 
@@ -205,10 +233,12 @@ class Planner:
             seconds=self.spec.target_seconds,
             topic=self.spec.topic,
             count=count,
-            scene_spec=_scene_spec_text("shorts"),
+            category=self.category.prompt_block("shorts"),
+            must_include=self.category.must_include,
+            scene_spec=_scene_spec_text("shorts", self.category),
         )
         data = extract_json(
-            self.client.complete(SYSTEM_PROMPT, prompt, max_tokens=4000, temperature=0.7)
+            self.client.complete(self.system, prompt, max_tokens=4000, temperature=0.7)
         )
         plan = Plan(
             title=str(data.get("title") or self.spec.topic)[:90],
@@ -218,7 +248,7 @@ class Planner:
         )
         return normalise_plan(
             plan, fmt=self.fmt, target_seconds=self.spec.target_seconds,
-            use_stock=self.spec.use_stock_footage,
+            use_stock=self.spec.use_stock_footage, max_stock=self.category.max_stock,
         )
 
     def _plan_long(self) -> Plan:
@@ -227,9 +257,10 @@ class Planner:
             minutes=self.spec.target_seconds / 60,
             topic=self.spec.topic,
             count=section_count,
+            category=self.category.prompt_block(self.fmt),
         )
         outline = extract_json(
-            self.client.complete(SYSTEM_PROMPT, outline_prompt, max_tokens=1600, temperature=0.6)
+            self.client.complete(self.system, outline_prompt, max_tokens=1600, temperature=0.6)
         )
         sections = [s for s in outline.get("sections", []) if s.get("heading")][:section_count]
         if not sections:
@@ -246,10 +277,10 @@ class Planner:
             try:
                 prompt = _section_prompt(
                     section, index, len(sections), budget, self.fmt, self.spec.topic,
-                    words=words_per_section,
+                    self.category, words=words_per_section,
                 )
                 data = extract_json(
-                    self.client.complete(SYSTEM_PROMPT, prompt, max_tokens=4200, temperature=0.65)
+                    self.client.complete(self.system, prompt, max_tokens=4200, temperature=0.65)
                 )
                 new_scenes = [Scene.model_validate(item) for item in data.get("scenes", [])]
                 if new_scenes:
@@ -289,7 +320,7 @@ class Planner:
         )
         return normalise_plan(
             plan, fmt=self.fmt, target_seconds=self.spec.target_seconds,
-            use_stock=self.spec.use_stock_footage,
+            use_stock=self.spec.use_stock_footage, max_stock=self.category.max_stock,
         )
 
     # ----------------------------------------------------------------- script
@@ -306,11 +337,12 @@ class Planner:
                 beats="\n".join(f"{i + 1}. {beat}" for i, beat in enumerate(batch)),
                 fmt=self.fmt,
                 count=len(batch),
-                scene_spec=_scene_spec_text(self.fmt),
+                category=self.category.prompt_block(self.fmt),
+                scene_spec=_scene_spec_text(self.fmt, self.category),
             )
             try:
                 data = extract_json(
-                    self.client.complete(SYSTEM_PROMPT, prompt, max_tokens=3800, temperature=0.4)
+                    self.client.complete(self.system, prompt, max_tokens=3800, temperature=0.4)
                 )
                 produced = [Scene.model_validate(item) for item in data.get("scenes", [])]
             except Exception as exc:  # noqa: BLE001
@@ -330,7 +362,7 @@ class Planner:
             plan.notes.append("Some scenes used the built-in layout because the LLM was unavailable.")
         return normalise_plan(
             plan, fmt=self.fmt, target_seconds=self.spec.target_seconds,
-            use_stock=self.spec.use_stock_footage,
+            use_stock=self.spec.use_stock_footage, max_stock=self.category.max_stock,
         )
 
     def _script_fallback_scene(self, beat: str, index: int) -> Scene:

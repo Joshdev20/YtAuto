@@ -25,6 +25,31 @@ theme, built from real technical visuals:
 Narration describes exactly what is on screen, and every technical visual comes from the
 scene plan, not from random stock footage.
 
+Nine video categories change the script, the beats and the visual mix, so the channel is not
+only code explainers.
+
+## Video categories
+
+Pick one in the workflow form (`category`). It changes who the narrator is, what the video
+promises, which scenes carry it and how much stock footage is allowed.
+
+| Category | What the video is | Visuals it leans on | Stock limit |
+| --- | --- | --- | --- |
+| `explainer` | How a technology works: mental model, mechanism, example, trade-offs | code, terminal, diagram, api, browser | 2 |
+| `tutorial` | Build something step by step, runnable by the viewer | code and terminal dominate, browser for the result | 0 |
+| `review` | Hands-on test of a tool, device or service, with measured results | stat, browser, terminal, bullets | 2 |
+| `comparison` | A vs B on stated criteria, ending in a decision rule | stat, diagram, bullets, terminal | 1 |
+| `news` | What shipped, what changed technically, who is affected | bullets, stat, diagram, browser | 3 |
+| `story` | Documentary story of a product, company or decision | stock, stat, diagram, bullets | 5 |
+| `research` | A paper or technique: method, result, limitation | diagram, stat, code, terminal | 1 |
+| `security` | Vulnerability or incident: attack path, fix, lesson | code, diagram, terminal, bullets | 1 |
+| `career` | Advice for developers: skills, hiring, growth | bullets, stat, browser, diagram | 2 |
+
+The category also caps stock scenes in code, so a `tutorial` never pads a step with
+unrelated footage. Two categories keep the strictest honesty rules: `review` refuses
+benchmark numbers it cannot execute, `news` refuses dates, versions and quotes that were not
+in the brief.
+
 ## What it does not do
 
 - No YouTube upload, thumbnails, captions, SEO, hashtags or publishing.
@@ -74,6 +99,7 @@ when you run the workflow.
 | `topic` | text | Used when no script is given. A detailed script is generated from it. |
 | `script` | text | Optional. Your words are kept exactly; the planner only picks visuals. |
 | `use_repo_script` | true/false | Read `input/script.txt` instead of the `script` field. |
+| `category` | see the table above | `explainer` by default. Sets the narrator, the beats and the stock cap. |
 | `format` | `shorts`, `long` | 9:16 vertical or 16:9 horizontal. |
 | `duration_seconds` | number | Target length. Empty uses the format default (45s shorts, 480s long). Shorts cap at 59s, long-form at 1200s. |
 | `quality` | `1080p`, `720p` | 720p is faster and smaller. |

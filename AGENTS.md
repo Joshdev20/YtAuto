@@ -25,6 +25,11 @@ bundled fonts offline.
 - All sizes go through `theme.px()` so 720p and 1080p stay consistent.
 - ffmpeg calls must pass `-nostdin` (background jobs otherwise stop on SIGTTIN).
 - Inputs arrive through environment variables only; never interpolate them into shell.
+- `ytauto/categories.py` is the single source of truth for video categories. A category
+  supplies the narrator persona, the planning brief, the visual mix, the honesty rule and
+  `max_stock`. Prompts are assembled from it in `ytauto/planner.py`; the stock cap is
+  enforced again in `normalise_plan`. Adding a category means a `CATEGORIES` entry plus a
+  new option in the workflow `category` input.
 
 ## Offline planner
 

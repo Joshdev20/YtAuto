@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .categories import CATEGORY_KEYS
 from .config import RuntimePaths, spec_from_env
 from .logging_utils import get_logger, set_logging
 from .pipeline import Pipeline
@@ -29,6 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--script", help="full narration script")
     parser.add_argument("--script-file", help="read the script from a file")
     parser.add_argument("--format", choices=["shorts", "long"])
+    parser.add_argument("--category", choices=list(CATEGORY_KEYS), help="video category")
     parser.add_argument("--seconds", type=int)
     parser.add_argument("--quality", choices=["1080p", "720p"])
     parser.add_argument("--voice")
@@ -49,6 +51,7 @@ def main(argv: list[str] | None = None) -> int:
         ("VIDEO_TOPIC", args.topic),
         ("VIDEO_SCRIPT", args.script),
         ("VIDEO_FORMAT", args.format),
+        ("VIDEO_CATEGORY", args.category),
         ("VIDEO_SECONDS", args.seconds),
         ("VIDEO_QUALITY", args.quality),
         ("VIDEO_VOICE", args.voice),
@@ -77,9 +80,9 @@ def main(argv: list[str] | None = None) -> int:
     if spec.script and not spec.topic:
         spec.topic = ""
     log.info(
-        "format=%s %dx%d target=%ds voice=%s music=%s stock=%s",
+        "format=%s %dx%d target=%ds voice=%s category=%s music=%s stock=%s",
         spec.fmt, spec.width, spec.height, spec.target_seconds,
-        spec.voice, spec.background_music, spec.use_stock_footage,
+        spec.voice, spec.category, spec.background_music, spec.use_stock_footage,
     )
 
     paths = RuntimePaths.create(spec.output_dir)
@@ -99,6 +102,7 @@ def main(argv: list[str] | None = None) -> int:
         "size_mb": round(result.size_mb, 2),
         "scenes": len(result.plan.scenes),
         "title": result.plan.title,
+        "category": spec.category,
         "artifacts": [str(path) for path in result.artifacts],
         "notes": result.notes[:10],
     }

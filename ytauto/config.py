@@ -12,6 +12,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .categories import DEFAULT_CATEGORY, CATEGORY_KEYS
+
 FORMATS = ("shorts", "long")
 
 # Target durations (seconds). Shorts are capped at 60s by YouTube; long-form is
@@ -90,6 +92,7 @@ class VideoSpec:
     seed: int = 7
     skip_llm: bool = False
     llm_provider: str = "auto"
+    category: str = DEFAULT_CATEGORY
     crf: int = 21
     fps: int = 30
     max_scenes: int = 90
@@ -109,6 +112,9 @@ class VideoSpec:
             self.quality = "1080p"
         if self.voice not in VOICES:
             self.voice = "am_michael"
+        self.category = (self.category or "").strip().lower().replace("-", "_").replace(" ", "_")
+        if self.category not in CATEGORY_KEYS:
+            self.category = DEFAULT_CATEGORY
         self.speech_speed = min(max(self.speech_speed, 0.7), 1.4)
         self.target_seconds = max(20, min(self.target_seconds, MAX_SECONDS[self.fmt]))
         self.retention_days = max(1, min(self.retention_days, 90))
@@ -174,6 +180,7 @@ def spec_from_env() -> VideoSpec:
         seed=_env_int("VIDEO_SEED", 7),
         skip_llm=_env_bool("SKIP_LLM", False),
         llm_provider=_env("LLM_PROVIDER", "auto").lower(),
+        category=_env("VIDEO_CATEGORY", DEFAULT_CATEGORY).lower(),
         crf=_env_int("VIDEO_CRF", 21),
         fps=_env_int("VIDEO_FPS", 30),
         max_scenes=_env_int("MAX_SCENES", 90),

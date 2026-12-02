@@ -273,12 +273,14 @@ def _bullets_from_narration(scene: Scene) -> list[str]:
     return [b for b in bullets if b][:4]
 
 
-def normalise_plan(plan: Plan, *, fmt: str, target_seconds: int, use_stock: bool) -> Plan:
+def normalise_plan(plan: Plan, *, fmt: str, target_seconds: int, use_stock: bool,
+                   max_stock: int = 2) -> Plan:
     """Validate every scene and downgrade anything that would be dishonest."""
     plan.format = fmt  # type: ignore[assignment]
     plan.target_seconds = target_seconds
     notes = list(plan.notes)
     scenes: list[Scene] = []
+    stock_used = 0
 
     for index, scene in enumerate(plan.scenes):
         scene.id = index + 1
@@ -324,12 +326,17 @@ def normalise_plan(plan: Plan, *, fmt: str, target_seconds: int, use_stock: bool
             scene.kind = "bullets"
 
         if scene.kind == "stock":
-            if not use_stock:
+            if stock_used >= max_stock:
+                notes.append(f"scene {scene.id}: over the {max_stock} stock scene limit -> bullets")
+                scene.kind = "bullets"
+            elif not use_stock:
                 notes.append(f"scene {scene.id}: stock disabled -> bullets")
                 scene.kind = "bullets"
             elif not (scene.stock and scene.stock.query):
                 notes.append(f"scene {scene.id}: stock without query -> bullets")
                 scene.kind = "bullets"
+            else:
+                stock_used += 1
 
         if scene.kind == "bullets" and len(scene.bullets) < 2:
             scene.bullets = _bullets_from_narration(scene)

@@ -50,6 +50,10 @@ ahead and enable them**.
 1. Repo -> **Actions** -> **Generate video** -> **Run workflow**.
 2. Fill the form:
    - **topic**: for example `How Docker containers actually work`
+   - **category**: what kind of video this is. `explainer` for how something works,
+     `tutorial` to build it, `review` for a hands-on test, `comparison` for A vs B,
+     `news` for what shipped, `story` for a documentary, `research` for a paper,
+     `security` for an incident breakdown, `career` for developer advice
    - **format**: `shorts` or `long`
    - **duration_seconds**: leave it empty. Shorts default to 45 seconds, long-form to
      480 seconds (eight minutes). Type a number only when you want something else.
@@ -81,6 +85,26 @@ beat.
 The `script` field is a single-line box on GitHub, so long scripts are awkward. Pasting works
 because the pipeline joins lines, but Option B is cleaner for anything longer than a few
 sentences.
+
+## Picking a category
+
+The category decides the script shape, not just a label. It is the second most important
+choice after the topic.
+
+| Goal | Category | Format |
+| --- | --- | --- |
+| Explain a mechanism | `explainer` | long |
+| Walk through a build | `tutorial` | long |
+| Test a tool or device | `review` | long |
+| Compare two tools | `comparison` | long |
+| Report something that shipped | `news` | shorts or long |
+| Tell a company's story | `story` | long |
+| Explain a paper | `research` | long |
+| Break down an incident | `security` | long |
+| Career or team advice | `career` | shorts or long |
+
+Each category also caps stock footage, from zero for `tutorial` up to five for `story`, so a
+build tutorial or a code breakdown never fills time with unrelated clips.
 
 ## Picking a duration
 

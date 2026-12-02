@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 
+from .categories import Category, category_for
 from .config import VideoSpec
 from .demos import Demo, find_demos
 from .planner import _key_phrases, split_script
@@ -53,10 +54,14 @@ def build_fallback_plan(spec: VideoSpec) -> Plan:
         plan = _script_plan(spec)
     else:
         plan = _topic_plan(spec)
-    plan.notes.append("Generated with the offline planner (no LLM available).")
+    plan.notes.append(
+        f"Generated with the offline planner (no LLM available) for the "
+        f"{category_for(spec.category).label.lower()} category."
+    )
     normalised = normalise_plan(
         plan, fmt=spec.fmt, target_seconds=spec.target_seconds,
         use_stock=spec.use_stock_footage,
+        max_stock=category_for(spec.category).max_stock,
     )
     estimated = normalised.total_words / 2.6
     if estimated < spec.target_seconds * 0.65:
@@ -225,11 +230,80 @@ def _demo_plan(spec: VideoSpec, topic: str, demos: list[Demo]) -> Plan:
     return Plan(title=topic[:90], source="fallback", scenes=scenes)
 
 
+DEMO_CATEGORIES = {"explainer", "tutorial", "research", "security"}
+
+
+def _generic_diagram_scene(topic: str) -> Scene:
+    return Scene(
+        kind="diagram",
+        heading="How the pieces connect",
+        narration=(
+            "Here is the shape of the system: something makes a request, the core "
+            "does the work, the state is kept, and the result goes out."
+        ),
+        diagram=Diagram(
+            direction="lr",
+            nodes=[
+                DiagramNode(id="in", label="Request", kind="client"),
+                DiagramNode(id="core", label="Core", kind="service", note="your logic"),
+                DiagramNode(id="store", label="State", kind="db"),
+                DiagramNode(id="out", label="Result", kind="file"),
+            ],
+            edges=[
+                DiagramEdge(source="in", target="core"),
+                DiagramEdge(source="core", target="store", label="read/write"),
+                DiagramEdge(source="core", target="out"),
+            ],
+        ),
+    )
+
+
+def _category_plan(spec: VideoSpec, category: Category) -> Plan:
+    """Offline structural plan shaped by the category's own beats.
+
+    It only states what the beat promises; no facts, numbers or quotes are
+    invented, which is why every narration line is generic framing.
+    """
+    topic = _topic_phrase(spec.topic)
+    scenes: list[Scene] = [
+        Scene(
+            kind="title",
+            heading=topic.upper()[:58],
+            narration=f"{topic}. Here is the shape of the {category.label.lower()}, beat by beat.",
+            caption=category.label,
+        )
+    ]
+    for index, (heading, narration) in enumerate(category.fallback_steps):
+        beat = f"{heading}. {narration}"
+        scenes.append(
+            Scene(
+                kind="bullets",
+                heading=heading,
+                narration=beat,
+                bullets=_key_phrases(beat, limit=4) or [heading],
+            )
+        )
+        if index == 1 and category.key != "career":
+            scenes.append(_generic_diagram_scene(topic))
+    scenes.append(
+        Scene(
+            kind="outro",
+            heading="Recap",
+            narration=f"That is the outline for {topic}. Fill each beat with the specifics you can verify.",
+            bullets=[heading for heading, _ in category.fallback_steps][:3],
+        )
+    )
+    return Plan(title=topic[:90], source="fallback", scenes=scenes)
+
+
 def _topic_plan(spec: VideoSpec) -> Plan:
     topic = _topic_phrase(spec.topic)
+    category = category_for(spec.category)
     demos = find_demos(spec.topic, limit=3 if spec.fmt == "long" else 1)
-    if demos:
+    if demos and category.key in DEMO_CATEGORIES:
         return _demo_plan(spec, topic, demos)
+    if category.key != "explainer":
+        return _category_plan(spec, category)
     scenes: list[Scene] = [
         Scene(
             kind="title",
