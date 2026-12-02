@@ -6,9 +6,9 @@ from __future__ import annotations
 import math
 from typing import Sequence
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
-from ..scene import DiagramEdge, DiagramNode, Scene
+from ..scene import BrowserBlock, DiagramEdge, DiagramNode, Scene
 from ..render import motion as mot
 from ..theme import Theme, clamp01, ease, track_gap
 from .draw import (
@@ -21,6 +21,7 @@ from .draw import (
     pretty_json,
     rgba,
     rounded,
+    fit_text,
     shorten,
     text,
     text_center,
@@ -177,31 +178,66 @@ def render_bullets(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
     head_h = head_line_h * len(head_lines)
 
     bullets = frame.scene.bullets[:4]
-    top = y0 + head_h + theme.px(46 if not theme.vertical else 34)
-    available = y1 - top
-    row_h = min(available / max(1, len(bullets)), theme.px(160 if not theme.vertical else 150))
-    slack = max(0.0, available - row_h * len(bullets))
-    top += slack * (0.34 if not theme.vertical else 0.18)
-    available = y1 - top
-    text_font = theme.sans(33 if theme.vertical else 38)
     radius = theme.px(24 if theme.vertical else 22)
     circle_x = x0 + radius
+    text_x = x0 + radius * 2 + theme.px(24)
+    max_text_w = x1 - text_x - theme.px(28)
+    block_top = y0 + head_h + theme.px(46 if not theme.vertical else 34)
+    available = y1 - block_top
+
+    # Grow the type until the list no longer fits, then keep the largest size
+    # that does. Short lists in a tall frame get big type instead of a small
+    # island of text with dead space underneath.
+    layout = None
+    for base in range(22, 45, 2):
+        font = theme.sans(base)
+        line_h = int(font.size * 1.34)
+        wrapped = [theme.wrap(bullet, font, max_text_w) for bullet in bullets]
+        heights = []
+        trimmed = []
+        for lines in wrapped:
+            if len(lines) > 4:
+                lines = lines[:4]
+                lines[-1] = lines[-1].rstrip(" .,;:") + "…"
+            trimmed.append(lines)
+            heights.append(line_h * len(lines))
+        gap = theme.px(40 if theme.vertical else 30)
+        total = sum(heights) + gap * max(0, len(bullets) - 1)
+        if total > available:
+            break
+        layout = (font, line_h, trimmed, heights, gap, total)
+    if layout is None:
+        font = theme.sans(22)
+        line_h = int(font.size * 1.34)
+        trimmed = [theme.wrap(bullet, font, max_text_w)[:4] for bullet in bullets]
+        heights = [line_h * len(lines) for lines in trimmed]
+        gap = theme.px(30)
+        layout = (font, line_h, trimmed, heights, gap, sum(heights))
+
+    text_font, line_h, wrapped, heights, gap, total = layout
+    top = block_top + max(0.0, (available - total) * (0.22 if theme.vertical else 0.4))
+    tops: list[float] = []
+    cursor = top
+    for h in heights:
+        tops.append(cursor)
+        cursor += h + gap
+    centres = [block_top_line + line_h / 2 for block_top_line in tops]
 
     rail_progress = ease(clamp01((t - 0.1) / 0.5))
     if len(bullets) > 1:
-        rail_top = top + row_h / 2
-        rail_bottom = top + row_h * (len(bullets) - 1) + row_h / 2
+        rail_top, rail_bottom = centres[0], centres[-1]
         draw.line(
             [(circle_x, rail_top), (circle_x, rail_top + (rail_bottom - rail_top) * rail_progress)],
             fill=rgba(theme.palette.edge, 255), width=max(1, theme.px(1.6)),
         )
 
+    num_font = theme.mono_bold(int(text_font.size * 0.6))
     for i, bullet in enumerate(bullets):
         appear = _stagger(t, i, len(bullets), spread=0.42)
         if appear <= 0:
             continue
         slide = mot.out_back(appear)
-        cy = top + row_h * i + row_h / 2
+        cy = centres[i]
         r = radius * (0.55 + 0.45 * slide)
         draw.ellipse(
             [circle_x - r, cy - r, circle_x + r, cy + r],
@@ -209,18 +245,15 @@ def render_bullets(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
             outline=rgba(theme.palette.accent, int(200 * clamp01(appear * 2))),
             width=max(1, theme.px(1.6)),
         )
-        num_font = theme.mono_bold(20 if theme.vertical else 22)
         text_center(draw, (circle_x, cy), str(i + 1), num_font, theme.palette.accent,
                     int(255 * clamp01(appear * 2)))
 
-        max_text_w = width - radius * 2 - theme.px(46)
-        lines = theme.wrap(bullet, text_font, max_text_w)[:3]
-        line_h = int(text_font.size * 1.34)
-        text_y = cy - (line_h * len(lines)) / 2
+        lines = wrapped[i]
         dx = int((1 - slide) * theme.px(52))
+        text_y = tops[i]
         for j, line in enumerate(lines):
             draw.text(
-                (x0 + radius * 2 + theme.px(24) + dx, text_y + j * line_h),
+                (text_x + dx, text_y + j * line_h),
                 line,
                 font=text_font,
                 fill=rgba(theme.palette.text_soft, int(255 * clamp01(appear * 1.6))),
@@ -400,6 +433,80 @@ def theme_font_path() -> str:
     return "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
 
+def _fit_node_text(theme: Theme, node, max_w: float, max_h: float, ts: float,
+                   size: int | None = None):
+    """Shrink a node label until it fits the box, then truncate with an ellipsis."""
+    size = int((23 if theme.vertical else 26) * ts) if size is None else size
+    while True:
+        font = theme.semibold(max(10, size))
+        lines = theme.wrap(node.label, font, max_w)
+        if len(lines) > 3:
+            lines = lines[:3]
+            lines[-1] = lines[-1].rstrip(" .,;:") + "…"
+        line_h = int(font.size * 1.25)
+        note_font = theme.mono(max(9, int(font.size * 0.55)))
+        note_line_h = int(note_font.size * 1.35)
+        notes: list[str] = []
+        if node.note:
+            room = max_h - line_h * len(lines) - theme.px(4)
+            if room >= note_line_h:
+                notes = theme.wrap(node.note, note_font, max_w)[: max(1, int(room // note_line_h))]
+                if len(theme.wrap(node.note, note_font, max_w)) > len(notes):
+                    notes[-1] = notes[-1].rstrip(" .,;:") + "…"
+        block = line_h * len(lines) + (note_line_h * len(notes) + theme.px(4) if notes else 0)
+        if block <= max_h or size <= 10:
+            return lines, font, notes, note_font, line_h, note_line_h, size
+        size -= 2
+
+
+def _draw_node(canvas: Image.Image, theme: Theme, node, box: tuple[float, float, float, float],
+               *, color: str, icon: str, alpha: int, ts: float, size: int | None = None) -> None:
+    """Draw one diagram node. Everything is clipped to the rounded box."""
+    bx0, by0, bx1, by1 = (int(round(value)) for value in box)
+    width, height = max(2, bx1 - bx0), max(2, by1 - by0)
+    radius = theme.px(12)
+    pad = max(6, int(theme.px(18)))
+
+    icon_size = min(theme.px(34), height * 0.5)
+    text_x = pad + icon_size + theme.px(14)
+    text_w = width - text_x - pad
+    show_icon = text_w >= theme.px(56)
+    if not show_icon:
+        text_x, text_w = pad, width - pad * 2
+
+    lines, font, notes, note_font, line_h, note_h, _ = _fit_node_text(
+        theme, node, max(1.0, text_w), max(1.0, height - pad * 1.2), ts, size
+    )
+
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    draw.rounded_rectangle(
+        [0, 0, width - 1, height - 1],
+        radius=radius,
+        fill=rgba("#0D1621", alpha),
+        outline=rgba(blend("#0D1621", color, 0.45), alpha),
+        width=max(1, theme.px(1.3)),
+    )
+    if show_icon:
+        _draw_node_icon(draw, icon, (pad + icon_size / 2, height / 2), icon_size, color, alpha)
+
+    block_h = line_h * len(lines) + (note_h * len(notes) + theme.px(4) if notes else 0)
+    y = (height - block_h) / 2
+    for row in lines:
+        draw.text((text_x, y), row, font=font, fill=rgba(theme.palette.text, alpha))
+        y += line_h
+    if notes:
+        y += theme.px(4)
+        for row in notes:
+            draw.text((text_x, y), row, font=note_font, fill=rgba(theme.palette.muted, alpha))
+            y += note_h
+
+    mask = Image.new("L", (width, height), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, width - 1, height - 1], radius=radius, fill=255)
+    layer.putalpha(ImageChops.multiply(layer.getchannel("A"), mask))
+    canvas.alpha_composite(layer, (bx0, by0))
+
+
 def render_diagram(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Image.Image:
     theme = frame.theme
     scene = frame.scene
@@ -503,12 +610,16 @@ def render_diagram(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
             arrow_head(draw, points[-1], angle, theme.px(9), theme.palette.muted, alpha)
         if edge.label and progress > 0.6:
             mid = bezier(p0, p1, p2, p3, 0.5)
-            font = theme.mono(int(11 * ts))
-            label = shorten(edge.label, int(13 / ts))
+            font = theme.mono(int(12 * ts))
+            span = abs(p3[0] - p0[0]) if direction == "lr" else abs(p3[1] - p0[1])
+            room = max(6, int(span / max(1.0, font.size * 0.62)))
+            if direction != "lr":
+                room = max(room, 20)
+            label = shorten(edge.label, min(room, 28))
             lw = draw.textlength(label, font=font)
             if direction == "lr":
                 lx = min(max(mid[0], area[0] + lw / 2 + 6), area[2] - lw / 2 - 6)
-                ly = mid[1] - theme.px(15)
+                ly = mid[1] - theme.px(22)
             else:
                 lx = min(max(mid[0] + theme.px(20) + lw / 2, area[0] + lw / 2 + 6), area[2] - lw / 2 - 6)
                 ly = mid[1]
@@ -518,13 +629,18 @@ def render_diagram(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
                 fill=rgba("#080E15", 245),
                 outline=rgba(theme.palette.edge, 255),
             )
-            draw.text((lx - lw / 2, ly - 6), label, font=font, fill=rgba(theme.palette.muted, 255))
+            draw.text((lx - lw / 2, ly - font.size * 0.55), label, font=font,
+                      fill=rgba(theme.palette.text_soft, 235))
         if t > 0.75 and progress >= 1:
             packet = (clock * 0.4 + i * 0.23) % 1.0
             px, py = bezier(p0, p1, p2, p3, packet)
             r = theme.px(3.2)
             draw.ellipse([px - r, py - r, px + r, py + r], fill=rgba(theme.palette.accent, 210))
 
+    label_size = min(
+        _fit_node_text(theme, node, node_w - theme.px(70), node_h - theme.px(20), ts)[6]
+        for node in nodes
+    )
     for i, node in enumerate(nodes):
         if node.id not in pos:
             continue
@@ -533,42 +649,8 @@ def render_diagram(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
             continue
         bx0, by0, bx1, by1 = pos[node.id]
         color, icon = _NODE_STYLES.get(node.kind, ("#22D3EE", "box"))
-        alpha = int(255 * appear)
-        draw.rounded_rectangle(
-            [bx0, by0, bx1, by1],
-            radius=theme.px(12),
-            fill=rgba("#0D1621", int(240 * appear)),
-            outline=rgba(blend("#0D1621", color, 0.45), alpha),
-            width=max(1, theme.px(1.3)),
-        )
-        icon_size = min(theme.px(34), node_h * 0.52)
-        icon_cx = bx0 + theme.px(26) + icon_size / 2
-        icon_cy = (by0 + by1) / 2
-        _draw_node_icon(draw, icon, (icon_cx, icon_cy), icon_size, color, alpha)
-
-        label_font = theme.semibold(int((23 if theme.vertical else 26) * ts))
-        label_x = icon_cx + icon_size / 2 + theme.px(14)
-        max_label_w = bx1 - label_x - theme.px(10)
-        label_lines = theme.wrap(node.label, label_font, max_label_w)[:2]
-        if len(label_lines) == 2 and len(theme.wrap(node.label, label_font, max_label_w)) > 2:
-            label_lines[1] = label_lines[1][:-1] + "…"
-        line_h = int(label_font.size * 1.2)
-        if node.note:
-            note_font = theme.mono(int((14 if theme.vertical else 15) * ts))
-            block_h = line_h * len(label_lines) + theme.px(16)
-            top = icon_cy - block_h / 2
-            for row, line in enumerate(label_lines):
-                draw.text((label_x, top + row * line_h), line, font=label_font,
-                          fill=rgba(theme.palette.text, alpha))
-            draw.text((label_x, top + len(label_lines) * line_h + theme.px(2)),
-                      shorten(node.note, 28), font=note_font,
-                      fill=rgba(theme.palette.muted, alpha))
-        else:
-            block_h = line_h * len(label_lines)
-            top = icon_cy - block_h / 2
-            for row, line in enumerate(label_lines):
-                draw.text((label_x, top + row * line_h), line, font=label_font,
-                          fill=rgba(theme.palette.text, alpha))
+        _draw_node(canvas, theme, node, (bx0, by0, bx1, by1),
+                   color=color, icon=icon, alpha=int(255 * appear), ts=ts, size=label_size)
 
     canvas.alpha_composite(layer)
     return canvas
@@ -671,7 +753,7 @@ def render_api(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Ima
         alpha=int(255 * appear_req),
     )
     url_font = theme.mono(int(21 * ts))
-    url = shorten(api.path, int(52 / ts))
+    url = fit_text(draw, api.path, url_font, rx1 - (rx0 + method_w + theme.px(12)))
     draw.text(
         (rx0 + method_w + theme.px(12), ry0 + theme.px(6)),
         url, font=url_font, fill=rgba(theme.palette.text, int(255 * appear_req)),
@@ -680,7 +762,7 @@ def render_api(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Ima
     for key, value in headers:
         if cursor_y > ry1 - body_line_h:
             break
-        draw.text((rx0, cursor_y), shorten(f"{key}: {value}", int(46 / ts), strip=False), font=small,
+        draw.text((rx0, cursor_y), fit_text(draw, f"{key}: {value}", small, rx1 - rx0), font=small,
                   fill=rgba(theme.palette.muted, int(255 * appear_req)))
         cursor_y += body_line_h
     if req_body:
@@ -688,7 +770,7 @@ def render_api(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Ima
         for line in req_body:
             if cursor_y > ry1 - body_line_h:
                 break
-            draw.text((rx0, cursor_y), shorten(line, int(52 / ts), strip=False), font=body_font,
+            draw.text((rx0, cursor_y), fit_text(draw, line, body_font, rx1 - rx0), font=body_font,
                       fill=rgba(theme.palette.str_, int(255 * appear_req)))
             cursor_y += body_line_h
 
@@ -777,7 +859,9 @@ def render_browser(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
     code_font = theme.mono(int(18 * ts))
     small = theme.mono(int(15 * ts))
 
-    blocks = browser.blocks[:8]
+    blocks = browser.blocks[:8] or [
+        BrowserBlock(type="heading", text=frame.scene.heading or browser.title or "Live demo")
+    ]
     page_h = sum(_browser_block_height(theme, b, page_w, body_font, code_font, u) for b in blocks)
     needed = bar_h + page_pad * 2 + page_h
     x0, y0, x1, y1 = frame.window_box(needed, min_ratio=0.3)
@@ -796,7 +880,7 @@ def render_browser(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
         draw.ellipse([cx - r, y0 + bar_h / 2 - r, cx + r, y0 + bar_h / 2 + r], fill=rgba(color, 255))
 
     url_font = theme.mono(int(17 * ts))
-    url = shorten(browser.url, int(46 / ts))
+    url = fit_text(draw, browser.url, url_font, max(theme.px(40), win_w - theme.px(120)))
     url_w = draw.textlength(url, font=url_font)
     pill_w = min(win_w - theme.px(200), url_w + theme.px(52))
     pill_x = x0 + (win_w - pill_w) / 2
@@ -827,7 +911,8 @@ def render_browser(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
         if alpha <= 0:
             break
         if block.type == "heading":
-            draw.text((page_x0, cursor), shorten(block.text or "", 48), font=heading_font,
+            draw.text((page_x0, cursor),
+                      fit_text(draw, block.text or "", heading_font, page_w), font=heading_font,
                       fill=rgba(theme.palette.text, alpha))
             cursor += u(54)
         elif block.type == "text":
@@ -886,7 +971,7 @@ def render_browser(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
                 for c, cell in enumerate(row[:cols]):
                     draw.text(
                         (page_x0 + u(10) + c * col_w, cursor + u(6)),
-                        shorten(str(cell), 18), font=small,
+                        fit_text(draw, str(cell), small, col_w - u(20)), font=small,
                         fill=rgba(theme.palette.text if r == 0 else theme.palette.text_soft, alpha),
                     )
                 draw.line([(page_x0, cursor + u(26)), (page_x0 + page_w, cursor + u(26))],
@@ -894,7 +979,8 @@ def render_browser(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
                 cursor += u(28)
             cursor += u(10)
         elif block.type == "badge":
-            pill(draw, (page_x0, cursor), shorten(block.text or "", 28), small,
+            pill(draw, (page_x0, cursor),
+                 fit_text(draw, block.text or "", small, page_w - u(24)), small,
                  theme.palette.accent, "#0E2430", alpha=alpha, border=theme.palette.accent_dim)
             cursor += u(34)
         elif block.type == "input":
@@ -902,7 +988,8 @@ def render_browser(frame: Frame, t: float, clock: float, canvas: Image.Image) ->
                 [page_x0, cursor, page_x0 + page_w, cursor + u(40)],
                 radius=u(7), fill=rgba("#0A1118", alpha), outline=rgba(theme.palette.edge, alpha),
             )
-            draw.text((page_x0 + u(12), cursor + u(10)), shorten(block.text or "", 44),
+            draw.text((page_x0 + u(12), cursor + u(10)),
+                      fit_text(draw, block.text or "", theme.mono(int(17 * ts)), page_w - u(24)),
                       font=theme.mono(int(17 * ts)), fill=rgba(theme.palette.dim, alpha))
             cursor += u(52)
 

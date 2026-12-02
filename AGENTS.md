@@ -43,6 +43,9 @@ a new subject; run `pytest tests/test_runtime.py -k bundled_demo` after adding o
 - Code and terminal layout is cached per scene in `ytauto/render/code.py` (`_cached`). Layout
   costs glyph metrics per character, so never recompute it per frame.
 - Vertical diagrams stack (`tb`) once a row would hold more than two nodes.
+- `Theme.px` floors a value at `10 * scale`, not a flat 10, so 720p keeps its proportions.
+  Never position text with a hand-tuned `px()` offset; use `draw.text_mid` (left aligned,
+  vertically centred on a baseline) or `draw.text_center`, both of which measure the font.
 
 ## Gotchas
 
@@ -50,3 +53,12 @@ a new subject; run `pytest tests/test_runtime.py -k bundled_demo` after adding o
 - Crossfade offsets: `offset_k = sum(d[0..k]) - (k+1) * overlap`.
 - Animated scenes stream raw RGB into ffmpeg; stills use `zoompan`.
 - Tests that render need `assets/fonts` present.
+
+## Timing and fitting
+
+- `SceneRenderer.draw` maps scene progress through `ENTRANCE_SECONDS` before handing it to
+  a renderer, so entrance animations run at a fixed wall-clock rate (~1s for stills, 3s for
+  code) no matter how long the narration makes the scene. `clock` stays in real seconds.
+- Anything drawn inside a box must fit it: use `draw.fit_text(draw, text, font, max_width)`
+  for single lines, `theme.wrap` plus a shrink loop for blocks, and clip to the panel with a
+  rounded-rect alpha mask (see `_draw_node` in `visuals.py`).

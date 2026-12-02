@@ -179,6 +179,22 @@ def shorten(value: str, limit: int, strip: bool = True) -> str:
     return value if len(value) <= limit else value[: limit - 1] + "…"
 
 
+def fit_text(draw: ImageDraw.ImageDraw, value: str, font: ImageFont.FreeTypeFont,
+             max_width: float) -> str:
+    """Trim text with an ellipsis until it is narrower than ``max_width``."""
+    if max_width <= 1 or draw.textlength(value, font=font) <= max_width:
+        return value
+    low, high = 0, len(value)
+    while low < high:
+        middle = (low + high + 1) // 2
+        candidate = value[:middle].rstrip() + "…"
+        if draw.textlength(candidate, font=font) <= max_width:
+            low = middle
+        else:
+            high = middle - 1
+    return value[:low].rstrip() + "…"
+
+
 def iter_rows(items: Sequence[Any], per_row: int) -> Iterable[Sequence[Any]]:
     for i in range(0, len(items), per_row):
         yield items[i : i + per_row]
