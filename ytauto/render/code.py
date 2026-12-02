@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw
 from ..highlight import highlight_lines, normalise_language
 from ..theme import Theme, clamp01, ease
 from . import motion as mot
-from .draw import new_layer, rgba, text
+from .draw import new_layer, rgba, text, text_mid
 from .frame import Frame
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07")
@@ -182,17 +182,20 @@ def render_code(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Im
     tab_font = theme.mono(15)
     tab_w = draw.textlength(filename, font=tab_font) + theme.px(40)
     tab_x = x0 + theme.px(92)
-    draw.rounded_rectangle([tab_x, y0 + theme.px(8), tab_x + tab_w, y0 + bar_h], radius=theme.px(7),
+    tab_top = y0 + theme.px(8)
+    tab_bottom = y0 + bar_h
+    tab_mid = (tab_top + tab_bottom) / 2
+    draw.rounded_rectangle([tab_x, tab_top, tab_x + tab_w, tab_bottom], radius=theme.px(7),
                            fill=rgba("#0B1219", 255))
-    draw.rounded_rectangle([tab_x, y0 + theme.px(8), tab_x + tab_w, y0 + theme.px(11)], radius=2,
+    draw.rounded_rectangle([tab_x, tab_top, tab_x + tab_w, tab_top + max(2, theme.px(3))], radius=2,
                            fill=rgba(theme.palette.accent, 210))
-    draw.text((tab_x + theme.px(14), y0 + bar_h / 2 - theme.px(9)), filename, font=tab_font,
-              fill=rgba(theme.palette.text_soft, 255))
+    text_mid(draw, (tab_x + theme.px(14), tab_mid), filename, tab_font,
+              rgba(theme.palette.text_soft, 255))
     lang = normalise_language(code.language).upper()
     lang_font = theme.mono(12)
     lw = draw.textlength(lang, font=lang_font)
-    draw.text((x1 - theme.px(18) - lw, y0 + bar_h / 2 - theme.px(7)), lang, font=lang_font,
-              fill=rgba(theme.palette.dim, 255))
+    text_mid(draw, (x1 - theme.px(18) - lw, tab_mid), lang, lang_font,
+              rgba(theme.palette.dim, 255))
 
     text_x = x0 + pad_x + gutter_w
     text_y = y0 + bar_h + pad_y
@@ -344,8 +347,8 @@ def render_terminal(frame: Frame, t: float, clock: float, canvas: Image.Image) -
     title = terminal.cwd or "bash"
     title_font = theme.mono(16)
     tw = draw.textlength(title, font=title_font)
-    draw.text(((x0 + x1 - tw) / 2, y0 + bar_h / 2 - theme.px(8)), title, font=title_font,
-              fill=rgba(theme.palette.muted, 255))
+    text_mid(draw, ((x0 + x1 - tw) / 2, y0 + bar_h / 2), title, title_font,
+              rgba(theme.palette.muted, 255))
 
     text_x = x0 + pad
     top = y0 + bar_h + pad

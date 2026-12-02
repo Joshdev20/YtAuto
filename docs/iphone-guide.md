@@ -18,8 +18,9 @@ Only do this once. Open the repo, then:
 
 | Name | Value | Needed? |
 | --- | --- | --- |
-| `GEMINI_API_KEY` | free key from aistudio.google.com | Recommended. Writes full-length scripts |
-| `GROQ_API_KEY` | free key from console.groq.com | Optional second planner |
+| `GEMINI_API_KEY` | free key from aistudio.google.com | Recommended. Writes full-length scripts (`gemini-3.1-flash-lite`) |
+| `GROQ_API_KEY` | free key from console.groq.com | Optional second planner (`openai/gpt-oss-120b`) |
+| `OPENROUTER_API_KEY` | free key from openrouter.ai/keys | Optional third planner (free models only) |
 | `PIXABAY_API_KEY` | your free key from pixabay.com/api/docs | Optional, enables stock footage |
 
 The run works with no secrets at all. GitHub Models was retired in July 2026, so the workflow
@@ -29,7 +30,13 @@ runnable demos, but its narration is short - a five-minute request can come back
 one-minute video. Add `GEMINI_API_KEY` (free, no card) for 5-15 minute long-form scripts.
 
 In the GitHub app: repo -> **Settings** (gear) -> **Secrets and variables** -> **Actions** ->
-**New repository secret**.
+**New repository secret**. Type the name exactly, paste the key as the value, and tap **Add
+secret**. Do this once per key; the values never appear again after saving, and the workflow
+can read them but nothing in the repo can.
+
+If a long-form run comes back much shorter than the duration you asked for, the run now shows
+an orange warning that names the missing key. That warning means the planner fell back to the
+built-in offline script writer.
 
 ### 3. Check the workflow is enabled
 

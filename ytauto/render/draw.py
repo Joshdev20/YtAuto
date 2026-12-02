@@ -63,6 +63,18 @@ def text_center(
     )
 
 
+def text_mid(
+    draw: ImageDraw.ImageDraw,
+    xy: tuple[float, float],
+    value: str,
+    font: ImageFont.FreeTypeFont,
+    color: str | tuple[int, ...],
+) -> None:
+    """Draw left-aligned text vertically centred on ``xy[1]``."""
+    ascent, descent = font.getmetrics()
+    draw.text((xy[0], xy[1] - (ascent + descent) / 2), value, font=font, fill=color)
+
+
 def rounded(
     draw: ImageDraw.ImageDraw,
     box: Sequence[float],

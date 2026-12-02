@@ -144,7 +144,8 @@ class Theme:
 
     # ---------------------------------------------------------------- fonts
     def px(self, size: float) -> int:
-        return max(10, int(round(size * self.scale)))
+        """Scale a design pixel value, keeping hairlines visible but proportional."""
+        return max(max(1, int(round(10 * self.scale))), int(round(size * self.scale)))
 
     @lru_cache(maxsize=64)
     def font(self, role: str, size: float) -> ImageFont.FreeTypeFont:
