@@ -203,8 +203,11 @@ CATEGORIES: dict[str, Category] = {
         ),
         brief=(
             "Tell a story with stakes: the problem, the bet, the turning point, the cost, "
-            "the lesson. Narrative beats, not a feature list, and only facts that are in "
-            "the brief."
+            "the lesson. Narrative beats, not a feature list. Tell a real, publicly "
+            "documented case and name it; if the topic is generic, choose a documented "
+            "example instead of inventing one. Never invent team sizes, dates, quotes, "
+            "metrics or dialogue, and only use facts that are in the brief or widely "
+            "documented."
         ),
         tone="Narrative past tense. Slow build, concrete detail, no hype.",
         visual_mix=(
