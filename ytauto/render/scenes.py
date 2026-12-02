@@ -28,6 +28,8 @@ ENTRANCE_SECONDS = {
     "diagram": 1.1,
     "code": 3.0,
     "terminal": 2.2,
+    "api": 3.0,
+    "browser": 3.6,
 }
 
 
