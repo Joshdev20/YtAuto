@@ -30,7 +30,7 @@ class Category:
     @property
     def strict_numbers(self) -> bool:
         """True when a figure must be reproduced by a demo to survive."""
-        return self.key in {"review", "research", "news"}
+        return self.key in {"review", "research", "news", "story", "comparison"}
 
     def prompt_block(self, fmt: str) -> str:
         shape = "vertical 9:16" if fmt == "shorts" else "horizontal 16:9"

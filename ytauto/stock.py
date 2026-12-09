@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,6 +35,31 @@ class StockClip:
     duration: float
     width: int
     height: int
+
+
+STOPWORDS = {
+    "the", "and", "for", "with", "that", "this", "from", "into", "over", "their",
+    "about", "which", "while", "when", "what", "have", "been", "were", "they",
+    "your", "more", "than", "then", "also", "only", "very", "much", "some",
+}
+
+
+def _tokens(text: str) -> set[str]:
+    return {
+        word for word in re.findall(r"[a-z0-9]+", (text or "").lower())
+        if len(word) >= 4 and word not in STOPWORDS
+    }
+
+
+def is_relevant(query: str, tags: str) -> bool:
+    """A clip only qualifies when its own tags share a word with the query.
+
+    Pixabay happily returns a diver for "proprietary software era". Showing that
+    footage under narration about licensing would be dishonest, so an unmatched
+    clip is treated as no footage at all and the scene falls back to a diagram.
+    """
+    wanted = _tokens(query)
+    return bool(wanted & _tokens(tags))
 
 
 def _probe(path: Path) -> tuple[float, int, int]:
@@ -106,7 +132,11 @@ class StockLibrary:
             return None
 
         candidates = []
+        skipped = 0
         for hit in hits:
+            if not is_relevant(query, hit.get("tags") or ""):
+                skipped += 1
+                continue
             videos = hit.get("videos") or {}
             for key in ("large", "medium", "small"):
                 variant = videos.get(key)
@@ -120,7 +150,7 @@ class StockLibrary:
                 candidates.append((key, hit, variant))
                 break
         if not candidates:
-            log.info("no usable Pixabay clip for %r", query)
+            log.info("no relevant Pixabay clip for %r (%s hits skipped)", query, skipped)
             return None
 
         # Prefer longer, higher resolution clips.

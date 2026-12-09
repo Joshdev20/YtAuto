@@ -254,23 +254,35 @@ class Plan(BaseModel):
         return sum(scene.word_count for scene in self.scenes)
 
 
+MAX_BULLET_WORDS = 7
+
+
 def _bullets_from_narration(scene: Scene) -> list[str]:
     """Derive short on-screen bullets from narration when the planner omitted them."""
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", scene.narration) if s.strip()]
+    clauses = [
+        clause.strip()
+        for clause in re.split(r"(?<=[.!?;:])\s+|,\s+", scene.narration)
+        if clause.strip()
+    ]
     bullets: list[str] = []
-    for sentence in sentences:
-        words = sentence.split()
-        if len(words) > 11:
-            chunk = " ".join(words[:10])
-            bullets.append(chunk.rstrip(",;:") + "…")
+    for clause in clauses:
+        words = clause.split()
+        if len(words) < 2:
+            continue
+        if len(words) > MAX_BULLET_WORDS:
+            line = " ".join(words[:MAX_BULLET_WORDS]).rstrip(",;:") + "…"
         else:
-            bullets.append(sentence.rstrip("."))
+            line = " ".join(words).rstrip(".,;:")
+        bullets.append(line[:1].upper() + line[1:])
         if len(bullets) == 4:
             break
     if len(bullets) < 2:
         words = scene.narration.split()
-        bullets = [" ".join(words[i : i + 8]) for i in range(0, min(len(words), 24), 8)][:3]
-    return [b for b in bullets if b][:4]
+        bullets = [
+            " ".join(words[i : i + MAX_BULLET_WORDS]).rstrip(",;:") + ("…" if i + MAX_BULLET_WORDS < len(words) else "")
+            for i in range(0, min(len(words), MAX_BULLET_WORDS * 3), MAX_BULLET_WORDS)
+        ][:3]
+    return [bullet for bullet in bullets if bullet][:4]
 
 
 # A figure only counts as a claim when it carries a unit or a comparison.

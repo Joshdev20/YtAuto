@@ -49,9 +49,13 @@ The category also chooses the look: its own accent pair, an animated backdrop, e
 physics and its own set of scene transitions. A `story` opens on slow amber aurora blooms
 with dissolve cuts; a `security` brief opens on a red scan bar with wipe cuts; a `tutorial`
 runs green over scrolling code glyphs with slide cuts. The category also caps stock scenes
-in code, so a `tutorial` never pads a step with unrelated footage. Two categories keep the strictest honesty rules: `review` refuses
-benchmark numbers it cannot execute, `news` refuses dates, versions and quotes that were not
-in the brief.
+in code, so a `tutorial` never pads a step with unrelated footage. Five categories keep the strictest honesty rules: `review`, `research`, `news`, `story`
+and `comparison` drop any figure that a demo did not print, and `news` also refuses dates,
+versions and quotes that were not in the brief.
+
+Stock clips are checked against their own Pixabay tags before download: a clip has to share
+a word with the query, so narration about licensing can never sit under unrelated footage.
+When nothing relevant is found, the scene becomes a diagram or bullets and the run notes it.
 
 ## Look and motion
 

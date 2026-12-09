@@ -128,7 +128,7 @@ def test_non_demo_categories_do_not_claim_code(category):
 
 def test_strict_number_categories_are_marked():
     strict = {key for key, cat in CATEGORIES.items() if cat.strict_numbers}
-    assert strict == {"review", "research", "news"}
+    assert strict == {"review", "research", "news", "story", "comparison"}
 
 
 def test_strip_numeric_claims_keeps_the_rest():
