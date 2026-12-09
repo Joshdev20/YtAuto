@@ -236,3 +236,18 @@ def test_fit_duration_leaves_a_short_plan_alone():
     plan = Plan(title="T", scenes=[Scene(kind="title", narration="A short plan that already fits.")])
     fitted = fit_duration(plan, target_seconds=60, speed=0.9)
     assert fitted.total_words == plan.total_words
+
+
+def test_stray_scene_entries_are_ignored():
+    from ytauto.planner import scenes_from
+
+    data = {
+        "scenes": [
+            {"kind": "title", "heading": "Rate limiting", "narration": "Start here."},
+            "stock",
+            {"kind": "bullets", "narration": "Two short points.", "bullets": ["One", "Two"]},
+            {"kind": "not-a-kind", "narration": "bad"},
+        ]
+    }
+    scenes = scenes_from(data)
+    assert [scene.kind for scene in scenes] == ["title", "bullets"]

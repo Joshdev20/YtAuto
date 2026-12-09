@@ -11,6 +11,8 @@ import math
 import re
 from typing import Any
 
+from pydantic import ValidationError
+
 from .categories import Category, category_for
 from .config import VideoSpec
 from .llm import LLMClient, LLMUnavailable, extract_json
@@ -203,6 +205,24 @@ beat is purely atmospheric and the category allows it.
 {scene_spec}"""
 
 
+def scenes_from(data: dict) -> list[Scene]:
+    """Keep the scene objects a model returned and ignore stray entries.
+
+    Models sometimes append a bare string such as "stock" to the scenes list.
+    One bad element must not throw away an otherwise usable plan.
+    """
+    scenes: list[Scene] = []
+    for item in data.get("scenes") or []:
+        if not isinstance(item, dict):
+            log.warning("ignoring non-object scene entry: %r", item)
+            continue
+        try:
+            scenes.append(Scene.model_validate(item))
+        except ValidationError as exc:
+            log.warning("ignoring invalid scene: %s", exc)
+    return scenes
+
+
 class Planner:
     def __init__(self, client: LLMClient, spec: VideoSpec):
         self.client = client
@@ -244,7 +264,7 @@ class Planner:
             title=str(data.get("title") or self.spec.topic)[:90],
             subtitle=data.get("subtitle"),
             source="topic",
-            scenes=[Scene.model_validate(item) for item in data.get("scenes", [])],
+            scenes=scenes_from(data),
         )
         return normalise_plan(
             plan, fmt=self.fmt, target_seconds=self.spec.target_seconds,
@@ -284,7 +304,7 @@ class Planner:
                 data = extract_json(
                     self.client.complete(self.system, prompt, max_tokens=4200, temperature=0.65)
                 )
-                new_scenes = [Scene.model_validate(item) for item in data.get("scenes", [])]
+                new_scenes = scenes_from(data)
                 if new_scenes:
                     scenes.extend(new_scenes)
             except Exception as exc:  # noqa: BLE001 - keep the rest of the video
