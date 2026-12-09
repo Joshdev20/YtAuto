@@ -149,10 +149,16 @@ def _xfade_group(files: list[Path], durations: list[float], out: Path, overlap: 
     return out, total
 
 
+def _require_scenes(files: list[Path]) -> None:
+    if not files:
+        raise ValueError("no rendered scene files to assemble")
+
+
 def concat_with_xfade(files: list[Path], durations: list[float], out: Path, work: Path, *,
                       overlap: float = 0.45, fps: int = 30, crf: int = 21,
                       transitions: Sequence[str] = TRANSITIONS) -> Path:
     """Crossfade all scenes, in batches to keep the filter graph manageable."""
+    _require_scenes(files)
     if len(files) == 1:
         shutil.copyfile(files[0], out)
         return out
@@ -178,6 +184,7 @@ def concat_with_xfade(files: list[Path], durations: list[float], out: Path, work
 
 
 def concat_with_fades(files: list[Path], out: Path, work: Path) -> Path:
+    _require_scenes(files)
     return _concat_copy(files, out, work)
 
 

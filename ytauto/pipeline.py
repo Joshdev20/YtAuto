@@ -144,7 +144,13 @@ class Pipeline:
             log.warning("no LLM provider configured; using the offline planner")
             return build_fallback_plan(self.spec)
         try:
-            return Planner(self.llm, self.spec).build()
+            plan = Planner(self.llm, self.spec).build()
+            if len(plan.scenes) < 2:
+                log.warning("planner returned %d usable scenes; using the offline planner",
+                            len(plan.scenes))
+                self.warnings.append("planner returned no usable scenes; offline planner used")
+                return build_fallback_plan(self.spec)
+            return plan
         except LLMUnavailable as exc:
             log.warning("LLM planning failed (%s); using the offline planner", exc)
             self.warnings.append(f"LLM planning failed: {exc}")
