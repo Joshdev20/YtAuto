@@ -58,6 +58,14 @@ tile), because frame cost is the render budget. Renderers read `theme.style` and
 rewrites any other kind before render, so a non-code category cannot fall back to code or
 terminal scenes.
 
+Stock footage is vetted before download: `stock.is_relevant` needs a tag that shares a word
+with the query *and* reads as technology. Pixabay returns unrelated clips (a diver for
+"data center servers") and one stray tag is enough to fool a plain word match.
+
+`story` and `comparison` join `review`, `research` and `news` in `strict_numbers`: a scene
+whose demo does not print the figure becomes bullets, and the narration is rewritten to
+describe the idea rather than the failed run.
+
 ## Visual system
 
 - `ytauto/render/motion.py` holds every entrance/exit curve (`ease`, `pop_line`,
@@ -75,6 +83,9 @@ terminal scenes.
 ## Gotchas
 
 - `Pipeline.run` sets `spec.output_dir = paths.out`; construct `RuntimePaths` first.
+- `Planner` output is untrusted: `scenes_from` drops non-object and invalid entries, and a
+  plan with fewer than two usable scenes falls back to the offline planner. A zero-scene
+  plan used to reach ffmpeg and die on a filtergraph with no inputs.
 - Crossfade offsets: `offset_k = sum(d[0..k]) - (k+1) * overlap`.
 - Animated scenes stream raw RGB into ffmpeg; stills use `zoompan`.
 - Tests that render need `assets/fonts` present.
