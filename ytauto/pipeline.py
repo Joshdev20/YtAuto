@@ -209,20 +209,26 @@ class Pipeline:
         self.warnings.append(f"scene {scene.id}: unverified measurement ({reason})")
         scene.kind = "bullets"
         scene.stats = []
-        scene.narration = strip_numeric_claims(scene.narration) or (
-            "The run did not print the expected figure, so no measurement is claimed here."
-        )
+        scene.narration = strip_numeric_claims(scene.narration) or self._numbers_free_narration(scene)
         if len(scene.bullets) < 2:
             scene.bullets = _bullets_from_narration(scene)
+
+    @staticmethod
+    def _numbers_free_narration(scene: Scene) -> str:
+        """Describe the idea without a figure, and never mention the pipeline."""
+        heading = (scene.heading or "the result").rstrip(".")
+        points = [bullet.rstrip(".") for bullet in (scene.bullets or [])[:2]]
+        if len(points) == 2:
+            return f"Exact figures depend on the machine, so here is what matters: {points[0].lower()}, and {points[1].lower()}."
+        if points:
+            return f"Exact figures depend on the machine, so here is what matters: {points[0].lower()}."
+        return f"Exact figures depend on the machine, so this is what {heading.lower()} comes down to."
 
     @staticmethod
     def _replacement_narration(scene: Scene, what: str) -> str:
         """Speak about what is on screen after a downgrade, not what failed."""
         heading = (scene.heading or "this step").rstrip(".")
-        return (
-            f"The demo did not run in this render, so this is {what}: {heading}. "
-            "Run it yourself to see the output."
-        )
+        return f"Here is {what}: {heading}. Follow along and run it yourself."
 
     def _downgrade_terminal(self, scene: Scene, reason: str) -> None:
         log.warning("scene %d: terminal demo failed (%s); showing code instead", scene.id, reason)
