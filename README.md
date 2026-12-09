@@ -45,10 +45,36 @@ promises, which scenes carry it and how much stock footage is allowed.
 | `security` | Vulnerability or incident: attack path, fix, lesson | code, diagram, terminal, bullets | 1 |
 | `career` | Advice for developers: skills, hiring, growth | bullets, stat, browser, diagram | 2 |
 
-The category also caps stock scenes in code, so a `tutorial` never pads a step with
-unrelated footage. Two categories keep the strictest honesty rules: `review` refuses
+The category also chooses the look: its own accent pair, an animated backdrop, entrance
+physics and its own set of scene transitions. A `story` opens on slow amber aurora blooms
+with dissolve cuts; a `security` brief opens on a red scan bar with wipe cuts; a `tutorial`
+runs green over scrolling code glyphs with slide cuts. The category also caps stock scenes
+in code, so a `tutorial` never pads a step with unrelated footage. Two categories keep the strictest honesty rules: `review` refuses
 benchmark numbers it cannot execute, `news` refuses dates, versions and quotes that were not
 in the brief.
+
+## Look and motion
+
+Every frame is drawn, not assembled from templates: word-by-word spring reveals with
+numbers and acronyms picked out in the accent colour, cards that settle on a damped spring,
+light sweeps across panels, pulse rings when a node or badge lands, clip reveals on
+subtitles, dashed arrows that draw themselves and packets that travel them.
+
+| Style | Accent | Backdrop | Cuts |
+| --- | --- | --- | --- |
+| `explainer` | cyan | dot grid with a light sweep | fade, smooth slide |
+| `tutorial` | green | scrolling code glyphs, live caret | slide, smooth up |
+| `review` | amber | instrument ticks and a needle | smooth slide, circle open |
+| `comparison` | pink | two wedges that breathe | slide left/right |
+| `news` | blue | scrolling wire ticker | smooth slide, wipe |
+| `story` | amber-orange | drifting aurora blooms | dissolve |
+| `research` | sky blue | drafting paper with construction circles | fade, smooth |
+| `security` | red | scan bar over binary rain | wipe, smooth slide |
+| `career` | violet | floating cards | smooth up, circle open |
+
+Scenes declare the kinds a category uses, and anything else is rewritten before render, so a
+`story` never falls back to a code editor and a `news` brief never shows a terminal it did
+not run.
 
 ## What it does not do
 
@@ -203,6 +229,9 @@ ytauto/
   theme.py          dark theme, fonts, background art
   highlight.py      syntax highlighting
   render/           frame, code, terminal, diagram, API, browser renderers
+  render/style.py   per-category accents, backdrop, motion and transitions
+  render/backdrops.py  the nine animated backdrop painters
+  render/motion.py  springs, kinetic type, reveals, sweeps, draw-on arrows
 assets/fonts/       bundled fonts (JetBrains Mono, Inter)
 input/script.txt    long-script input for phone use
 tests/              unit and render tests

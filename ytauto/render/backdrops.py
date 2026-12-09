@@ -58,24 +58,34 @@ def _glyph_columns(size: tuple[int, int], scale: float) -> list[list[str]]:
     return _CACHE[key]  # type: ignore[return-value]
 
 
+def _glyph_strip(theme: Theme, size: tuple[int, int], index: int,
+                 glyphs: list[str]) -> Image.Image:
+    """One column rendered once, then scrolled by pasting: cheap per frame."""
+    font = theme.mono(15)
+    line_h = int(46 * theme.scale)
+    key = ("strip", size, round(theme.scale, 3), index, theme.palette.accent2)
+    if key not in _CACHE:
+        strip = Image.new("RGBA", (int(160 * theme.scale), len(glyphs) * line_h + line_h), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(strip)
+        alpha = 11 + (index % 3) * 4
+        for row, glyph in enumerate(glyphs):
+            draw.text((0, row * line_h), glyph, font=font,
+                      fill=rgba(theme.palette.accent2, alpha))
+        _CACHE[key] = strip
+    return _CACHE[key]  # type: ignore[return-value]
+
+
 def _terminal(layer: Image.Image, theme: Theme, t: float, clock: float, seed: int) -> None:
     """Faint columns of code glyphs scrolling at different speeds."""
     draw = ImageDraw.Draw(layer)
     w, h = layer.size
-    font = theme.mono(15)
     columns = _glyph_columns((w, h), theme.scale)
     step_x = w / len(columns)
     line_h = int(46 * theme.scale)
     for index, glyphs in enumerate(columns):
-        speed = 12.0 + (index % 4) * 7.0
-        drift = (clock * speed + index * 37) % line_h
-        x = index * step_x + theme.px(10)
-        for row, glyph in enumerate(glyphs):
-            y = row * line_h - drift
-            if y < -line_h or y > h:
-                continue
-            alpha = 11 + (index % 3) * 4
-            draw.text((x, y), glyph, font=font, fill=rgba(theme.palette.accent2, alpha))
+        strip = _glyph_strip(theme, (w, h), index, glyphs)
+        drift = int((clock * (12.0 + (index % 4) * 7.0) + index * 37) % line_h)
+        layer.alpha_composite(strip, (int(index * step_x + theme.px(10)), -drift))
     # A caret that keeps time, so the texture reads as a live terminal.
     if (clock % 1.2) < 0.7:
         draw.rectangle(
@@ -181,23 +191,36 @@ def _blueprint(layer: Image.Image, theme: Theme, t: float, clock: float, seed: i
 
 
 # --------------------------------------------------------------------- scan
+def _rain_tile(theme: Theme, size: tuple[int, int]) -> Image.Image:
+    key = ("rain", size, round(theme.scale, 3), theme.palette.accent2)
+    if key not in _CACHE:
+        w, h = size
+        tile = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(tile)
+        font = theme.mono(14)
+        rng = random.Random(3)
+        for column in range(0, w, max(30, int(64 * theme.scale))):
+            for row in range(6):
+                if rng.random() > 0.55:
+                    continue
+                draw.text((column, row * int(theme.px(84))), "1" if rng.random() > 0.5 else "0",
+                          font=font, fill=rgba(theme.palette.accent2, 14))
+        _CACHE[key] = tile
+    return _CACHE[key]  # type: ignore[return-value]
+
+
 def _scan(layer: Image.Image, theme: Theme, t: float, clock: float, seed: int) -> None:
     """A slow scan bar and binary rain: the security frame."""
     draw = ImageDraw.Draw(layer)
     w, h = layer.size
+    tile = _rain_tile(theme, (w, h))
+    shift = int((clock * 22) % h)
+    layer.alpha_composite(tile, (0, shift - h))
+    layer.alpha_composite(tile, (0, shift))
     y = int((clock * 90) % (h + 160)) - 80
     for offset, alpha in ((0, 26), (-14, 12), (-30, 6)):
         draw.rectangle([0, y + offset, w, y + offset + int(theme.px(2))],
                        fill=rgba(theme.palette.accent, alpha))
-    font = theme.mono(14)
-    rng = random.Random(3)
-    for column in range(0, w, max(30, int(64 * theme.scale))):
-        for row in range(6):
-            if rng.random() > 0.55:
-                continue
-            yy = (row * int(theme.px(84)) + clock * 22 + column * 3) % h
-            glyph = "1" if rng.random() > 0.5 else "0"
-            draw.text((column, yy), glyph, font=font, fill=rgba(theme.palette.accent2, 14))
 
 
 # --------------------------------------------------------------------- mesh

@@ -80,6 +80,8 @@ class Pipeline:
                 self.spec.speech_speed,
                 min_scenes=5 if self.spec.fmt == "shorts" else 8,
             )
+        log.info("visual style: %s (backdrop=%s, transitions=%s)",
+                 self.style.key, self.style.backdrop, ",".join(self.style.transitions))
         self.spec.title = plan.title
         log.info(
             "plan: %d scenes, %d words (~%.1f min), source=%s",

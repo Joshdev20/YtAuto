@@ -45,6 +45,19 @@ a new subject; run `pytest tests/test_runtime.py -k bundled_demo` after adding o
 overshoots its own word budget. It trims on sentence boundaries so every beat survives, and
 only drops scenes when the per-scene word floor cannot fit.
 
+## Visual identity
+
+`ytauto/render/style.py` maps each category to a `VisualStyle`: accent pair, backdrop
+painter, entrance physics (spring, rise, stagger, camera zoom), chrome variant and the
+xfade transitions used between scenes. `ytauto/render/backdrops.py` paints the animated
+layer per frame; anything expensive there must be cached (see the glyph strips and rain
+tile), because frame cost is the render budget. Renderers read `theme.style` and
+`theme.palette` rather than hard-coding colours or easing.
+
+`Category.scene_kinds` lists the scene kinds a category may use, and `normalise_plan`
+rewrites any other kind before render, so a non-code category cannot fall back to code or
+terminal scenes.
+
 ## Visual system
 
 - `ytauto/render/motion.py` holds every entrance/exit curve (`ease`, `pop_line`,
