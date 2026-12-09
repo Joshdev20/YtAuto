@@ -51,15 +51,30 @@ def _tokens(text: str) -> set[str]:
     }
 
 
-def is_relevant(query: str, tags: str) -> bool:
-    """A clip only qualifies when its own tags share a word with the query.
+TECH_TAGS = {
+    "server", "servers", "datacenter", "data", "code", "coding", "programming", "programmer",
+    "developer", "software", "computer", "computers", "laptop", "keyboard", "typing", "screen",
+    "monitor", "technology", "tech", "digital", "network", "networking", "internet", "cloud",
+    "security", "hacker", "cyber", "chip", "chips", "hardware", "motherboard", "circuit",
+    "robot", "robotics", "artificial", "intelligence", "machine", "algorithm", "database",
+    "startup", "office", "business", "analytics", "graph", "dashboard", "engineer", "engineers",
+    "electronics", "cable", "cables", "rack", "racks", "terminal", "linux", "windows", "apple",
+    "google", "microsoft", "phone", "smartphone", "tablet", "vr", "ai", "crypto", "blockchain",
+}
 
-    Pixabay happily returns a diver for "proprietary software era". Showing that
-    footage under narration about licensing would be dishonest, so an unmatched
-    clip is treated as no footage at all and the scene falls back to a diagram.
+
+def is_relevant(query: str, tags: str) -> bool:
+    """A clip qualifies only when its tags share a query word and read as tech.
+
+    Pixabay happily returns an underwater diver for "data center Windows servers".
+    That clip matched on a stray tag, so a shared word alone is not enough: the
+    tags must also contain technology vocabulary. Otherwise the scene gets no
+    footage and falls back to a diagram.
     """
-    wanted = _tokens(query)
-    return bool(wanted & _tokens(tags))
+    clip_tags = _tokens(tags)
+    if not clip_tags & TECH_TAGS:
+        return False
+    return bool(_tokens(query) & clip_tags)
 
 
 def _probe(path: Path) -> tuple[float, int, int]:

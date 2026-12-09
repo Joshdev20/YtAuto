@@ -21,3 +21,6 @@ def test_stock_relevance_requires_a_shared_tag():
     assert is_relevant("programmer typing on a laptop", "laptop, code, programming")
     assert not is_relevant("proprietary software era", "underwater, diver, ocean")
     assert not is_relevant("server room", "")
+    # A shared word is not enough: the tags must read as technology.
+    assert not is_relevant("windows servers humming", "window, underwater, blue, light")
+    assert is_relevant("windows servers humming", "server, datacenter, technology")

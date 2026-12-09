@@ -194,7 +194,7 @@ CATEGORIES: dict[str, Category] = {
             "Include at least one bullets scene listing the facts and one diagram or "
             "browser scene showing what changed."
         ),
-        max_stock=3,
+        max_stock=2,
         scene_kinds=("title", "section", "bullets", "stat", "diagram", "browser", "stock", "outro"),
         fallback_steps=(
             ("What changed", "The announcement, described in plain terms."),
@@ -227,7 +227,7 @@ CATEGORIES: dict[str, Category] = {
             "At least one diagram or stat scene must anchor the story in something real "
             "rather than mood alone."
         ),
-        max_stock=5,
+        max_stock=2,
         scene_kinds=("title", "section", "bullets", "stat", "diagram", "stock", "outro"),
         fallback_steps=(
             ("The problem", "The constraint that started it."),
