@@ -104,7 +104,26 @@ choice after the topic.
 | Career or team advice | `career` | shorts or long |
 
 Each category also caps stock footage, from zero for `tutorial` up to five for `story`, so a
-build tutorial or a code breakdown never fills time with unrelated clips.
+build tutorial or a code breakdown never fills time with unrelated clips. A clip is only
+downloaded when its own Pixabay tags share a word with the search, so narration about
+licensing cannot end up under a clip of a diver. If nothing relevant exists, the scene
+becomes a diagram or bullets and the run notes it.
+
+Each category also has its own look, and you do not choose it separately:
+
+| Category | Look |
+| --- | --- |
+| `explainer` | cyan over a dot grid with a light sweep |
+| `tutorial` | green over scrolling code glyphs with a live caret |
+| `review` | amber instrument ticks with a moving needle |
+| `comparison` | pink wedges that breathe |
+| `news` | blue with a scrolling wire ticker |
+| `story` | amber-orange aurora blooms |
+| `research` | sky blue drafting paper with construction circles |
+| `security` | red scan bar over binary rain |
+| `career` | violet floating cards |
+
+The cuts between scenes change too: `story` dissolves, `security` wipes, `tutorial` slides.
 
 ## Picking a duration
 
