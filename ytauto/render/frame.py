@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 from ..config import VideoSpec
 from ..scene import Scene
 from ..theme import Theme, clamp01
-from . import motion
+from . import backdrops, motion
 
 
 @dataclass
@@ -51,17 +51,18 @@ class Frame:
         x0, y0, x1, y1 = self.content
         return max(1, x1 - x0), max(1, y1 - y0)
 
-    def canvas(self, progress: float, t: float = 0.0, transparent: bool = False) -> Image.Image:
+    def canvas(self, progress: float, t: float = 0.0, transparent: bool = False,
+               clock: float | None = None) -> Image.Image:
         theme = self.theme
+        clock = t * (self.scene.duration or 1.0) if clock is None else clock
         if transparent:
             img = Image.new("RGBA", (self.w, self.h), (0, 0, 0, 0))
         else:
-            plate = motion.camera(theme.background(self.index % 2), t, self.index)
+            plate = motion.camera(theme.background(self.index % 2), t, self.index,
+                                  zoom=theme.style.camera_zoom)
             img = plate.convert("RGBA")
+            backdrops.draw(img, theme, t, clock, self.index)
         draw = ImageDraw.Draw(img)
-        if not transparent:
-            motion.sparks(draw, (self.w, self.h), t, self.index)
-
         if self.scene.kind not in ("title", "outro"):
             kicker_font = theme.mono(16 if not theme.vertical else 14)
             y = self.margin
@@ -83,25 +84,55 @@ class Frame:
                 theme.palette.muted,
                 tracking=0.14,
             )
-            counter = f"{self.index + 1:02d} / {self.total:02d}"
-            cw = draw.textlength(counter, font=kicker_font)
-            draw.text(
-                (self.w - self.margin - cw, y),
-                counter,
-                font=kicker_font,
-                fill=theme.palette.dim,
-            )
+            if theme.style.chrome != "quiet":
+                counter = f"{self.index + 1:02d} / {self.total:02d}"
+                cw = draw.textlength(counter, font=kicker_font)
+                draw.text(
+                    (self.w - self.margin - cw, y),
+                    counter,
+                    font=kicker_font,
+                    fill=theme.palette.dim,
+                )
+            if theme.style.chrome == "ticks":
+                self._corner_ticks(draw)
 
-        # Progress rail
+        self._progress_rail(draw, progress)
+        return img
+
+    def _corner_ticks(self, draw: ImageDraw.ImageDraw) -> None:
+        """Four corner brackets: the broadcast/technical frame."""
+        theme = self.theme
+        size = theme.px(18)
+        inset = theme.px(26)
+        color = theme.palette.accent
+        for x, y, dx, dy in (
+            (inset, inset, 1, 1),
+            (self.w - inset, inset, -1, 1),
+            (inset, self.h - inset, 1, -1),
+            (self.w - inset, self.h - inset, -1, -1),
+        ):
+            draw.line([(x, y), (x + size * dx, y)], fill=rgba_hex(color, 90), width=1)
+            draw.line([(x, y), (x, y + size * dy)], fill=rgba_hex(color, 90), width=1)
+
+    def _progress_rail(self, draw: ImageDraw.ImageDraw, progress: float) -> None:
+        theme = self.theme
+        chrome = theme.style.chrome
         rail_y = self.h - int(5 * theme.scale)
         draw.rectangle([0, rail_y, self.w, self.h], fill="#0A1018")
         filled = int(self.w * clamp01(progress))
-        if filled > 0:
-            accent = theme.palette.accent
-            draw.rectangle([0, rail_y, filled, self.h], fill=accent)
-            draw.rectangle([max(0, filled - int(60 * theme.scale)), rail_y, filled, self.h], fill="#7DE9F7")
-
-        return img
+        if filled <= 0:
+            return
+        accent = theme.palette.accent
+        draw.rectangle([0, rail_y, filled, self.h], fill=accent)
+        draw.rectangle(
+            [max(0, filled - int(60 * theme.scale)), rail_y, filled, self.h],
+            fill=rgba_hex("#FFFFFF", 180),
+        )
+        if chrome == "ticks":
+            step = max(12, int(38 * theme.scale))
+            for x in range(0, self.w, step):
+                draw.line([(x, rail_y), (x, rail_y + int(3 * theme.scale))],
+                          fill=rgba_hex("#05080C", 120), width=1)
 
     def finish(self, img: Image.Image, progress: float) -> Image.Image:
         theme = self.theme
@@ -109,10 +140,7 @@ class Frame:
             self._draw_caption(img)
         if self.scene.kind in ("title", "outro"):
             # Re-draw progress rail on top of the caption area.
-            draw = ImageDraw.Draw(img)
-            rail_y = self.h - int(5 * theme.scale)
-            draw.rectangle([0, rail_y, self.w, self.h], fill="#0A1018")
-            draw.rectangle([0, rail_y, int(self.w * clamp01(progress)), self.h], fill=theme.palette.accent)
+            self._progress_rail(ImageDraw.Draw(img), progress)
         return img
 
     def _draw_caption(self, img: Image.Image) -> None:
@@ -150,6 +178,10 @@ class Frame:
                 fill=theme.palette.text,
             )
         img.alpha_composite(layer)
+
+
+def rgba_hex(color: str, alpha: int) -> tuple[int, int, int, int]:
+    return _rgba(color, alpha)
 
 
 def _rgba(color: str, alpha: int) -> tuple[int, int, int, int]:

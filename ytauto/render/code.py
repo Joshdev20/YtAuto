@@ -263,14 +263,18 @@ def render_code(frame: Frame, t: float, clock: float, canvas: Image.Image) -> Im
                   fill=rgba(theme.palette.muted, 255))
 
     if head_font is not None:
-        words = head_lines[0].split(" ")
-        mot.pop_line(layer, (cx0, group_top + theme.px(2)), head_lines[0], head_font,
-                     theme.palette.text, t, 0, len(words), spread=0.22, rise=16)
+        mot.kinetic_line(layer, (cx0, group_top + theme.px(2)), head_lines[0], head_font,
+                         theme.palette.text, t, 0, len(head_lines[0].split(" ")),
+                         spread=0.22, rise=theme.style.rise * 0.7,
+                         overshoot=theme.style.spring, accent=theme.palette.accent)
 
-    enter = clamp01(t / 0.34)
+    enter = clamp01(t / 0.4)
+    settle = mot.spring(enter, damping=6.0, frequency=8.5)
+    offset = int((1 - settle) * theme.px(48))
+    mot.shine(layer, (x0, y0 + offset, x1, y1 + offset), (enter - 0.35) / 0.4, alpha=24)
     if enter < 0.999:
         layer = mot.fade(layer, enter)
-    canvas.alpha_composite(layer, (0, int((1 - mot.out_cubic(enter)) * theme.px(26))))
+    canvas.alpha_composite(layer, (0, offset))
     return canvas
 
 
@@ -396,12 +400,16 @@ def render_terminal(frame: Frame, t: float, clock: float, canvas: Image.Image) -
                   font=font, fill=rgba(color, 215))
 
     if head_font is not None:
-        words = head_lines[0].split(" ")
-        mot.pop_line(layer, (cx0, group_top + theme.px(2)), head_lines[0], head_font,
-                     theme.palette.text, t, 0, len(words), spread=0.22, rise=16)
+        mot.kinetic_line(layer, (cx0, group_top + theme.px(2)), head_lines[0], head_font,
+                         theme.palette.text, t, 0, len(head_lines[0].split(" ")),
+                         spread=0.22, rise=theme.style.rise * 0.7,
+                         overshoot=theme.style.spring, accent=theme.palette.accent)
 
-    enter = clamp01(t / 0.34)
+    enter = clamp01(t / 0.4)
+    settle = mot.spring(enter, damping=6.0, frequency=8.5)
+    offset = int((1 - settle) * theme.px(48))
+    mot.shine(layer, (x0, y0 + offset, x1, y1 + offset), (enter - 0.35) / 0.4, alpha=24)
     if enter < 0.999:
         layer = mot.fade(layer, enter)
-    canvas.alpha_composite(layer, (0, int((1 - mot.out_cubic(enter)) * theme.px(26))))
+    canvas.alpha_composite(layer, (0, offset))
     return canvas

@@ -289,20 +289,41 @@ def strip_numeric_claims(text: str) -> str:
     return " ".join(kept)
 
 
+def _fit_kind(scene: Scene, allowed: set[str]) -> str | None:
+    """Map a disallowed scene kind to the best kind this category does use."""
+    if scene.kind in allowed:
+        return None
+    previous = scene.kind
+    if "diagram" in allowed and scene.diagram and len(scene.diagram.nodes) >= 2:
+        scene.kind = "diagram"
+    elif "bullets" in allowed:
+        scene.kind = "bullets"
+    else:
+        scene.kind = next(iter(allowed), "bullets")
+    return previous
+
+
 def normalise_plan(plan: Plan, *, fmt: str, target_seconds: int, use_stock: bool,
-                   max_stock: int = 2, strict_numbers: bool = False) -> Plan:
+                   max_stock: int = 2, strict_numbers: bool = False,
+                   allowed_kinds: tuple[str, ...] | None = None) -> Plan:
     """Validate every scene and downgrade anything that would be dishonest."""
     plan.format = fmt  # type: ignore[assignment]
     plan.target_seconds = target_seconds
     notes = list(plan.notes)
     scenes: list[Scene] = []
     stock_used = 0
+    allowed = set(allowed_kinds) if allowed_kinds else None
 
     for index, scene in enumerate(plan.scenes):
         scene.id = index + 1
         if not scene.narration:
             notes.append(f"dropped scene {scene.id}: empty narration")
             continue
+
+        if allowed is not None:
+            replaced = _fit_kind(scene, allowed)
+            if replaced:
+                notes.append(f"scene {scene.id}: {replaced} not used by this category -> {scene.kind}")
 
         if scene.kind == "terminal":
             if not (scene.demo and scene.demo.commands):
@@ -365,6 +386,11 @@ def normalise_plan(plan: Plan, *, fmt: str, target_seconds: int, use_stock: bool
                 scene.kind = "bullets"
             else:
                 stock_used += 1
+
+        if allowed is not None:
+            replaced = _fit_kind(scene, allowed)
+            if replaced:
+                notes.append(f"scene {scene.id}: {replaced} not used by this category -> {scene.kind}")
 
         if scene.kind == "bullets" and len(scene.bullets) < 2:
             scene.bullets = _bullets_from_narration(scene)

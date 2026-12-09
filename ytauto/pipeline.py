@@ -29,6 +29,7 @@ from .scene import (
     strip_numeric_claims,
 )
 from .stock import StockLibrary
+from .render.style import style_for
 from .theme import Theme
 from .tts import Narrator
 
@@ -54,7 +55,8 @@ class Pipeline:
     def __init__(self, spec: VideoSpec, paths: RuntimePaths):
         self.spec = spec
         self.paths = paths
-        self.theme = Theme(spec.width, spec.height, paths.fonts)
+        self.style = style_for(spec.category)
+        self.theme = Theme(spec.width, spec.height, paths.fonts, style=self.style)
         self.sandbox = Sandbox(paths.work / "sandbox", enabled=spec.allow_code_execution)
         self.stock = StockLibrary(paths.cache, enabled=spec.use_stock_footage)
         self.narrator = Narrator(
@@ -102,6 +104,7 @@ class Pipeline:
                 video.concat_with_xfade(
                     scene_files, durations, master, self.paths.work,
                     overlap=CROSSFADE, fps=self.spec.fps, crf=self.spec.crf,
+                    transitions=self.style.transitions,
                 )
             except Exception as exc:  # noqa: BLE001 - fall back to hard cuts
                 self.warnings.append(f"crossfade failed, using hard cuts: {exc}")

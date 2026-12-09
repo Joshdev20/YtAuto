@@ -189,3 +189,57 @@ def test_explainer_keeps_its_stat_scenes():
     plan = Plan(title="T", scenes=[_stat_scene("A GPU has 2.5 times the bandwidth of its host.")])
     result = normalise_plan(plan, fmt="long", target_seconds=60, use_stock=True, strict_numbers=False)
     assert result.scenes[0].kind == "stat"
+
+
+def test_disallowed_scene_kinds_are_rewritten():
+    from ytauto.categories import category_for
+    from ytauto.scene import CodeBlock, Plan, Scene, normalise_plan
+
+    story = category_for("story")
+    plan = Plan(
+        title="A database story",
+        scenes=[
+            Scene(kind="title", narration="A title scene about a database."),
+            Scene(
+                kind="code",
+                narration="The engine fit in one file.",
+                code=CodeBlock(language="c", content="int main(void) { return 0; }"),
+            ),
+            Scene(kind="bullets", narration="Simplicity paid off.", bullets=["One file", "No server"]),
+            Scene(kind="outro", narration="That is the takeaway."),
+        ],
+    )
+
+    fitted = normalise_plan(
+        plan, fmt="shorts", target_seconds=45, use_stock=True,
+        max_stock=story.max_stock, strict_numbers=story.strict_numbers,
+        allowed_kinds=story.scene_kinds,
+    )
+
+    assert "code" not in {scene.kind for scene in fitted.scenes}
+    assert any("not used by this category" in note for note in fitted.notes)
+
+
+def test_tutorial_keeps_code_scenes():
+    from ytauto.categories import category_for
+    from ytauto.scene import CodeBlock, Plan, Scene, normalise_plan
+
+    tutorial = category_for("tutorial")
+    plan = Plan(
+        title="Build it",
+        scenes=[
+            Scene(kind="title", narration="Build a rate limiter."),
+            Scene(
+                kind="code",
+                narration="Here is the bucket.",
+                code=CodeBlock(language="python", content="def allow(): return True"),
+            ),
+            Scene(kind="outro", narration="Now run it."),
+        ],
+    )
+    fitted = normalise_plan(
+        plan, fmt="shorts", target_seconds=45, use_stock=False,
+        max_stock=tutorial.max_stock, strict_numbers=tutorial.strict_numbers,
+        allowed_kinds=tutorial.scene_kinds,
+    )
+    assert "code" in {scene.kind for scene in fitted.scenes}

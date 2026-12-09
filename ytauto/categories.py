@@ -21,6 +21,10 @@ class Category:
     visual_mix: str
     must_include: str
     max_stock: int
+    scene_kinds: tuple[str, ...] = (
+        "title", "section", "bullets", "stat", "code", "terminal", "diagram",
+        "api", "browser", "stock", "outro",
+    )
     fallback_steps: tuple[tuple[str, str], ...] = field(default=())
 
     @property
@@ -42,6 +46,7 @@ class Category:
 
 Narration: {self.tone}
 Visuals for this category ({shape}): {self.visual_mix}
+Scene kinds available for this category: {", ".join(self.scene_kinds)}. Do not plan any other kind.
 {self.must_include}
 Stock footage: at most {self.max_stock} scene(s). Stock is stock footage, never \
 presented as original or AI-generated, and never used to pad a scene that should \
@@ -100,6 +105,7 @@ CATEGORIES: dict[str, Category] = {
             "each one must be shown executing rather than described."
         ),
         max_stock=0,
+        scene_kinds=("title", "section", "bullets", "code", "terminal", "browser", "diagram", "outro"),
         fallback_steps=(
             ("What we are building", "One small program, runnable from a single file, no dependencies."),
             ("Write the code", "Type the whole file before running anything."),
@@ -129,6 +135,7 @@ CATEGORIES: dict[str, Category] = {
             "surface: terminal output, an api exchange or a browser screen."
         ),
         max_stock=2,
+        scene_kinds=("title", "section", "bullets", "stat", "terminal", "code", "browser", "diagram", "outro"),
         fallback_steps=(
             ("What it claims", "The promise on the box, stated in the vendor's own terms."),
             ("What we tested", "The workload, the machine and the version under test."),
@@ -157,6 +164,7 @@ CATEGORIES: dict[str, Category] = {
             "least one scene showing real behaviour rather than marketing."
         ),
         max_stock=1,
+        scene_kinds=("title", "section", "bullets", "stat", "diagram", "code", "terminal", "browser", "outro"),
         fallback_steps=(
             ("The criteria", "Decide what matters before comparing anything."),
             ("Option A", "How the first option handles each criterion."),
@@ -187,6 +195,7 @@ CATEGORIES: dict[str, Category] = {
             "browser scene showing what changed."
         ),
         max_stock=3,
+        scene_kinds=("title", "section", "bullets", "stat", "diagram", "browser", "stock", "outro"),
         fallback_steps=(
             ("What changed", "The announcement, described in plain terms."),
             ("The mechanism", "What actually moved under the hood."),
@@ -219,6 +228,7 @@ CATEGORIES: dict[str, Category] = {
             "rather than mood alone."
         ),
         max_stock=5,
+        scene_kinds=("title", "section", "bullets", "stat", "diagram", "stock", "outro"),
         fallback_steps=(
             ("The problem", "The constraint that started it."),
             ("The bet", "The choice that looked wrong at the time."),
@@ -247,6 +257,7 @@ CATEGORIES: dict[str, Category] = {
             "At least one diagram scene of the method and one stat scene of the result."
         ),
         max_stock=1,
+        scene_kinds=("title", "section", "bullets", "stat", "diagram", "code", "outro"),
         fallback_steps=(
             ("The problem", "What the previous approach could not do."),
             ("The method", "The one idea the paper adds."),
@@ -276,6 +287,7 @@ CATEGORIES: dict[str, Category] = {
             "diagram of the attack path."
         ),
         max_stock=1,
+        scene_kinds=("title", "section", "bullets", "stat", "code", "terminal", "diagram", "api", "outro"),
         fallback_steps=(
             ("The flaw", "The assumption the code makes that it should not."),
             ("The attack path", "Each step from input to impact."),
@@ -304,6 +316,7 @@ CATEGORIES: dict[str, Category] = {
             "shows a real artifact: a browser screen, a diagram or a stat."
         ),
         max_stock=2,
+        scene_kinds=("title", "section", "bullets", "stat", "diagram", "browser", "outro"),
         fallback_steps=(
             ("What teams actually reward", "The work that shows up in reviews and promotions."),
             ("The skill to build next", "One skill with the smallest proof of competence."),

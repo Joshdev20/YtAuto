@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Sequence
 
 from .logging_utils import get_logger
 
@@ -113,7 +114,8 @@ TRANSITIONS = ("fade", "smoothleft", "smoothup", "fade", "slideleft", "circleope
 
 
 def _xfade_group(files: list[Path], durations: list[float], out: Path, overlap: float,
-                 fps: int, crf: int) -> tuple[Path, float]:
+                 fps: int, crf: int,
+                 transitions: Sequence[str] = TRANSITIONS) -> tuple[Path, float]:
     inputs: list[str] = []
     for path in files:
         inputs.extend(["-i", str(path)])
@@ -123,7 +125,7 @@ def _xfade_group(files: list[Path], durations: list[float], out: Path, overlap: 
     for index in range(1, len(files)):
         offset += durations[index - 1] - overlap
         label = f"[v{index}]"
-        transition = TRANSITIONS[index % len(TRANSITIONS)]
+        transition = transitions[index % len(transitions)]
         filters.append(
             f"{previous}[{index}:v]xfade=transition={transition}:duration={overlap:.3f}:"
             f"offset={max(0.0, offset):.3f}{label}"
@@ -148,7 +150,8 @@ def _xfade_group(files: list[Path], durations: list[float], out: Path, overlap: 
 
 
 def concat_with_xfade(files: list[Path], durations: list[float], out: Path, work: Path, *,
-                      overlap: float = 0.45, fps: int = 30, crf: int = 21) -> Path:
+                      overlap: float = 0.45, fps: int = 30, crf: int = 21,
+                      transitions: Sequence[str] = TRANSITIONS) -> Path:
     """Crossfade all scenes, in batches to keep the filter graph manageable."""
     if len(files) == 1:
         shutil.copyfile(files[0], out)
@@ -163,13 +166,14 @@ def concat_with_xfade(files: list[Path], durations: list[float], out: Path, work
                 groups.append((part_files[0], part_durations[0]))
                 continue
             part_out = work / f"xfade-part-{start // chunk}.mp4"
-            path, total = _xfade_group(part_files, part_durations, part_out, overlap, fps, crf)
+            path, total = _xfade_group(part_files, part_durations, part_out, overlap, fps, crf,
+                                       transitions)
             groups.append((path, total))
         return concat_with_xfade(
             [g[0] for g in groups], [g[1] for g in groups], out, work,
-            overlap=overlap, fps=fps, crf=crf,
+            overlap=overlap, fps=fps, crf=crf, transitions=transitions,
         )
-    path, _ = _xfade_group(files, durations, out, overlap, fps, crf)
+    path, _ = _xfade_group(files, durations, out, overlap, fps, crf, transitions)
     return path
 
 

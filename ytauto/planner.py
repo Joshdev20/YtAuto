@@ -250,6 +250,7 @@ class Planner:
             plan, fmt=self.fmt, target_seconds=self.spec.target_seconds,
             use_stock=self.spec.use_stock_footage, max_stock=self.category.max_stock,
             strict_numbers=self.category.strict_numbers,
+            allowed_kinds=self.category.scene_kinds,
         )
 
     def _plan_long(self) -> Plan:
@@ -323,6 +324,7 @@ class Planner:
             plan, fmt=self.fmt, target_seconds=self.spec.target_seconds,
             use_stock=self.spec.use_stock_footage, max_stock=self.category.max_stock,
             strict_numbers=self.category.strict_numbers,
+            allowed_kinds=self.category.scene_kinds,
         )
 
     # ----------------------------------------------------------------- script
@@ -366,6 +368,7 @@ class Planner:
             plan, fmt=self.fmt, target_seconds=self.spec.target_seconds,
             use_stock=self.spec.use_stock_footage, max_stock=self.category.max_stock,
             strict_numbers=self.category.strict_numbers,
+            allowed_kinds=self.category.scene_kinds,
         )
 
     def _script_fallback_scene(self, beat: str, index: int) -> Scene:

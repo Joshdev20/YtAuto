@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from .logging_utils import get_logger
+from .render.style import DEFAULT_STYLE, VisualStyle
 
 log = get_logger("ytauto.theme")
 
@@ -87,6 +88,17 @@ class Palette:
 PALETTE = Palette()
 
 
+def _style_palette(style: VisualStyle) -> Palette:
+    """Base palette with the category's accents swapped in."""
+    return replace(
+        PALETTE,
+        accent=style.accent,
+        accent2=style.accent2,
+        accent_dim=style.glow,
+        accent3=style.accent2,
+    )
+
+
 def _download(urls: list[str], dest: Path) -> bool:
     import requests
 
@@ -131,10 +143,12 @@ def track_gap(font: ImageFont.FreeTypeFont, tracking: float) -> float:
 class Theme:
     """Font cache and canvas helpers for one output resolution."""
 
-    def __init__(self, width: int, height: int, font_dir: Path):
+    def __init__(self, width: int, height: int, font_dir: Path,
+                 style: VisualStyle | None = None):
         self.width = width
         self.height = height
-        self.palette = PALETTE
+        self.style = style or DEFAULT_STYLE
+        self.palette = _style_palette(self.style)
         self.vertical = height > width
         base = min(width, height) / 1080.0
         self.scale = base * (1.12 if self.vertical else 1.0)
@@ -200,7 +214,7 @@ class Theme:
         glow = Image.new("RGB", (w, h), "#000000")
         gdraw = ImageDraw.Draw(glow)
         spots = [
-            (int(w * (0.78 if variant % 2 == 0 else 0.2)), int(h * 0.12), self.palette.accent_dim),
+            (int(w * (0.78 if variant % 2 == 0 else 0.2)), int(h * 0.12), self.style.glow),
             (int(w * (0.15 if variant % 2 == 0 else 0.85)), int(h * 0.9), "#1E1B4B"),
         ]
         for cx, cy, color in spots:

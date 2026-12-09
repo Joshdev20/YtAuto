@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import random
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from .draw import rgba
 
@@ -40,6 +40,20 @@ def in_out(value: float) -> float:
     return value * value * (3.0 - 2.0 * value)
 
 
+def spring(value: float, *, damping: float = 6.0, frequency: float = 9.0) -> float:
+    """Damped spring, the settle used for cards and panels.
+
+    Overshoots once before resting, which reads as weight instead of a linear
+    slide. Clamped at both ends so a scene never starts part-way in.
+    """
+    value = clamp01(value)
+    if value <= 0.0:
+        return 0.0
+    if value >= 1.0:
+        return 1.0
+    return 1.0 - math.exp(-damping * value) * math.cos(frequency * value)
+
+
 def stagger(t: float, index: int, count: int, spread: float = 0.4,
             length: float = 0.34) -> float:
     start = spread * index / max(1, count)
@@ -57,11 +71,12 @@ def fade(layer: Image.Image, amount: float) -> Image.Image:
 
 def pop_text(target: Image.Image, xy: tuple[float, float], value: str, font: ImageFont.FreeTypeFont,
              color: str, appear: float, *, scale_from: float = 0.88, rise: float = 20.0,
-             alpha_scale: float = 1.0) -> float:
-    """Composite one word with overshoot pop. Returns the drawn width."""
+             alpha_scale: float = 1.0, overshoot: float = 1.9, rotation: float = 0.0,
+             trail: float = 0.0) -> float:
+    """Composite one word with a spring pop. Returns the drawn width."""
     if appear <= 0 or not value.strip():
         return font.getlength(value)
-    ease = out_back(appear)
+    ease = out_back(appear, overshoot)
     scale = scale_from + (1.0 - scale_from) * ease
     alpha = int(255 * clamp01(appear * 1.9) * alpha_scale)
     left, top, right, bottom = font.getbbox(value)
@@ -74,8 +89,16 @@ def pop_text(target: Image.Image, xy: tuple[float, float], value: str, font: Ima
         layer = layer.resize(
             (max(1, int(width * scale)), max(1, int(height * scale))), Image.BICUBIC
         )
+    if abs(rotation) > 0.01:
+        layer = layer.rotate(rotation * (1.0 - out_cubic(appear)), resample=Image.BICUBIC, expand=True)
     dy = int((1.0 - out_cubic(appear)) * rise)
-    target.alpha_composite(layer, (int(xy[0] - pad * scale), int(xy[1] - pad * scale + dy)))
+    pos = (int(xy[0] - pad * scale), int(xy[1] - pad * scale + dy))
+    if trail > 0 and appear < 0.85:
+        ghost = layer.copy()
+        ghost.putalpha(ghost.getchannel("A").point(lambda v: int(v * 0.22 * (1 - appear))))
+        for step, weight in ((0.6, 0.5), (1.2, 0.25)):
+            target.alpha_composite(ghost, (pos[0] + int(dy * step), pos[1] + int(rise * trail * step * weight)))
+    target.alpha_composite(layer, pos)
     return font.getlength(value)
 
 
@@ -91,6 +114,125 @@ def pop_line(target: Image.Image, xy: tuple[float, float], line: str, font: Imag
         x += pop_text(target, (x, xy[1]), piece, font, color, appear, rise=rise)
         if appear <= 0:
             x += font.getlength(piece)
+
+
+_ACCENT_CHARS = set("0123456789")
+
+
+def _emphasised(word: str) -> bool:
+    """Numbers and acronyms carry the meaning in a technical line."""
+    bare = word.strip(".,:;!?()[]\"'")
+    if not bare:
+        return False
+    if any(char in _ACCENT_CHARS for char in bare):
+        return True
+    return len(bare) > 1 and bare.isupper() and bare.isalpha()
+
+
+def kinetic_line(target: Image.Image, xy: tuple[float, float], line: str,
+                 font: ImageFont.FreeTypeFont, color: str, t: float, first: int, count: int,
+                 *, spread: float = 0.42, rise: float = 20.0, overshoot: float = 1.9,
+                 accent: str | None = None, rotate: float = 0.0, trail: float = 0.0,
+                 emphasise: bool = True) -> float:
+    """Word-by-word spring reveal with emphasis and an optional motion trail."""
+    x = float(xy[0])
+    words = line.split(" ")
+    for offset, word in enumerate(words):
+        piece = word if offset == len(words) - 1 else word + " "
+        appear = stagger(t, first + offset, count, spread=spread, length=0.3)
+        tint = accent if accent and emphasise and _emphasised(word) else color
+        sway = rotate * (1 if offset % 2 == 0 else -1)
+        x += pop_text(target, (x, xy[1]), piece, font, tint, appear, rise=rise,
+                      overshoot=overshoot, rotation=sway, trail=trail)
+        if appear <= 0:
+            x += font.getlength(piece)
+    return x - float(xy[0])
+
+
+def reveal(target: Image.Image, layer: Image.Image, pos: tuple[int, int], progress: float,
+           *, axis: str = "x") -> None:
+    """Wipe a layer in with a hard mask edge, the way a clip reveal animates."""
+    progress = clamp01(progress)
+    if progress <= 0.0:
+        return
+    width, height = layer.size
+    if progress >= 0.999:
+        target.alpha_composite(layer, pos)
+        return
+    if axis == "y":
+        keep = max(1, int(height * progress))
+        target.alpha_composite(layer.crop((0, 0, width, keep)), pos)
+    else:
+        keep = max(1, int(width * progress))
+        target.alpha_composite(layer.crop((0, 0, keep, height)), pos)
+
+
+def shine(target: Image.Image, box: tuple[int, int, int, int], progress: float,
+          color: str = "#FFFFFF", *, width: float = 0.28, alpha: int = 42) -> None:
+    """A soft light band sweeping across a panel, the classic card highlight."""
+    progress = clamp01(progress)
+    if progress <= 0.0 or progress >= 1.0:
+        return
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    if w <= 0 or h <= 0:
+        return
+    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    band = max(2, int(w * width))
+    centre = int(-band + (w + band * 2) * progress)
+    slant = int(h * 0.55)
+    draw.polygon(
+        [(centre, 0), (centre + band, 0), (centre + band + slant, h), (centre + slant, h)],
+        fill=rgba(color, alpha),
+    )
+    layer = layer.filter(ImageFilter.GaussianBlur(max(2, int(w * 0.02))))
+    target.alpha_composite(layer, (x0, y0))
+
+
+def pulse_ring(draw: ImageDraw.ImageDraw, centre: tuple[float, float], radius: float,
+               progress: float, color: str, *, width: float = 2.0) -> None:
+    """Expanding ring, used when a node or badge lands."""
+    progress = clamp01(progress)
+    if progress <= 0.0 or progress >= 1.0:
+        return
+    r = radius * (0.6 + 1.5 * out_quint(progress))
+    draw.ellipse(
+        [centre[0] - r, centre[1] - r, centre[0] + r, centre[1] + r],
+        outline=rgba(color, int(150 * (1.0 - progress))),
+        width=max(1, int(width)),
+    )
+
+
+def dashed(draw: ImageDraw.ImageDraw, start: tuple[float, float], end: tuple[float, float],
+           progress: float, color: str, *, width: float = 2.0, dash: float = 10.0,
+           gap: float = 8.0) -> None:
+    """Draw part of a dashed line, so edges and arrows can grow in."""
+    progress = clamp01(progress)
+    if progress <= 0.0:
+        return
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    length = math.hypot(dx, dy)
+    if length <= 0.01:
+        return
+    ux, uy = dx / length, dy / length
+    step = dash + gap
+    travelled = 0.0
+    limit = length * progress
+    while travelled < limit:
+        seg_end = min(travelled + dash, limit)
+        draw.line(
+            [(start[0] + ux * travelled, start[1] + uy * travelled),
+             (start[0] + ux * seg_end, start[1] + uy * seg_end)],
+            fill=color, width=max(1, int(width)),
+        )
+        travelled += step
+
+
+def travel(start: tuple[float, float], end: tuple[float, float], progress: float) -> tuple[float, float]:
+    progress = clamp01(progress)
+    return (start[0] + (end[0] - start[0]) * progress,
+            start[1] + (end[1] - start[1]) * progress)
 
 
 _SPARKS: dict[tuple[int, int], list[tuple[float, float, float, float]]] = {}
@@ -121,12 +263,12 @@ def sparks(draw: ImageDraw.ImageDraw, size: tuple[int, int], t: float, seed: int
                      fill=rgba(color, max(12, alpha)))
 
 
-def camera(image: Image.Image, t: float, seed: int) -> Image.Image:
+def camera(image: Image.Image, t: float, seed: int, zoom: float = 0.055) -> Image.Image:
     """Slow push-in with a slight pan, applied to the background plate."""
     if t <= 0.0:
         return image
     width, height = image.size
-    zoom = 1.0 + (0.05 if seed % 2 == 0 else 0.062) * in_out(t)
+    zoom = 1.0 + zoom * (1.0 if seed % 2 == 0 else 1.15) * in_out(t)
     crop_w = max(2, int(width / zoom))
     crop_h = max(2, int(height / zoom))
     span_x = width - crop_w
