@@ -45,10 +45,12 @@ STOPWORDS = {
 
 
 def _tokens(text: str) -> set[str]:
-    return {
+    words = {
         word for word in re.findall(r"[a-z0-9]+", (text or "").lower())
         if len(word) >= 4 and word not in STOPWORDS
     }
+    # "servers" and "server" must match: Pixabay tags are not consistent.
+    return words | {word[:-1] for word in words if word.endswith("s") and len(word) > 5}
 
 
 TECH_TAGS = {
